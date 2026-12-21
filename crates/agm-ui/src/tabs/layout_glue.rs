@@ -243,7 +243,7 @@ impl WorkspaceView {
                     return;
                 };
                 let tab = this.ws.tabs[tab_idx].clone();
-                let mut used = this.used_sessions();
+                let mut used = this.reserved_pane_sessions();
 
                 match target {
                     ApplyTarget::NewTab => {

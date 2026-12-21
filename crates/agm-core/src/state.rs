@@ -9,13 +9,20 @@ use std::path::{Path, PathBuf};
 /// Versión actual del esquema de `state.json`. Una versión mayor se trata como ilegible (se aparta como `.bad`).
 pub const SCHEMA_VERSION: u32 = 3;
 
-/// Un panel de una pestaña (v3): su id en el árbol, su sesión tmux y qué ejecuta (`claude` | `bash`).
+/// Un panel de una pestaña (v3): id en el árbol, sesión tmux y proveedor (`kind`) o shell.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PaneState {
     pub id: u32,
     pub session: String,
     pub kind: String,
+    /// Story 177: ID exacto elegido en Historial o comprobado para este proceso.
+    /// Se guarda junto al proveedor y la sesión tmux, nunca el argv ni el texto de la conversación.
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_conversation_id"
+    )]
+    pub conversation_id: Option<String>,
     /// Story 115 (FR-91, S222): nombre puesto por el usuario a la fila de la lista de terminales. Solo etiqueta: la sesión
     /// tmux no cambia. Aditivo (`state.json` anteriores cargan igual); un valor inválido se descarta.
     #[serde(
@@ -29,6 +36,17 @@ pub struct PaneState {
         deserialize_with = "lenient_num"
     )]
     pub num: Option<u32>,
+}
+
+/// No recortar ni normalizar: solo el identificador original identifica la conversación.
+/// Un campo de tipo incorrecto no debe invalidar el layout entero.
+fn lenient_conversation_id<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<String>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(v.as_str()
+        .filter(|id| crate::history::valid_id(id))
+        .map(str::to_owned))
 }
 
 /// Árbol de divisiones (v3). `axis`: `h` = lado a lado, `v` = apilados. `ratio` en millonésimas (0..=1_000_000):
@@ -799,6 +817,23 @@ mod tests {
         }
     }
 
+    #[test]
+    fn identificador_de_conversacion_aditivo_y_tolerante() {
+        let mut pane = serde_json::json!({"id":7,"session":"p-1","kind":"codex"});
+        let prev: PaneState = serde_json::from_value(pane.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&prev).unwrap(), pane);
+        for bad in serde_json::json!([null, 1, [], {}, " ses", "--last", "a;echo", "fg:claude:1"])
+            .as_array()
+            .unwrap()
+        {
+            pane["conversation_id"] = bad.clone();
+            assert_eq!(
+                serde_json::from_value::<PaneState>(pane.clone()).unwrap(),
+                prev
+            );
+        }
+    }
+
     /// Story 115 (FR-91, S222, AC1): `name`/`color` de la pestaña y `label`/`num` del terminal son aditivos y tolerantes.
     #[test]
     fn story115_nombre_color_label_num_ida_y_vuelta_y_carga_cruzada() {
@@ -828,6 +863,7 @@ mod tests {
                 kind: "bash".into(),
                 label: Some("build".into()),
                 num: Some(3),
+                conversation_id: None,
             }],
             maximized: None,
         });

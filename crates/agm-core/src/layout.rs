@@ -1,6 +1,7 @@
 //! Árbol de divisiones de los paneles de una pestaña (story 09, FR-7). Sin UI ni procesos: solo geometría y
 //! reglas (dividir, cerrar con reparto del espacio y foco al vecino, mover separadores, foco direccional).
 //! Persistencia (story 10): `export`/`import` convierten de/a `state::NodeState` (`import` valida todo).
+use crate::claude::AgentId;
 use crate::state::{LayoutState, NodeState, PaneState};
 
 pub type PaneId = u32;
@@ -45,12 +46,34 @@ pub enum PaneKind {
 }
 
 impl PaneKind {
-    /// `true` si el panel ejecuta un agente de IA (`Claude`, `Antigravity`, `Codex` u `OpenCode`).
+    /// Tipo persistido en `PaneState.kind`. No adivinar un proveedor para un ID desconocido.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Some(match name {
+            "claude" => Self::Claude,
+            "antigravity" => Self::Antigravity,
+            "codex" => Self::Codex,
+            "opencode" => Self::OpenCode,
+            "bash" => Self::Bash,
+            _ => return None,
+        })
+    }
+
+    pub fn agent(self) -> Option<AgentId> {
+        match self {
+            Self::Claude => Some(AgentId::Claude),
+            Self::Antigravity => Some(AgentId::Antigravity),
+            Self::Codex => Some(AgentId::Codex),
+            Self::OpenCode => Some(AgentId::OpenCode),
+            Self::Bash => None,
+        }
+    }
+
     pub fn is_agent(self) -> bool {
-        matches!(
-            self,
-            PaneKind::Claude | PaneKind::Antigravity | PaneKind::Codex | PaneKind::OpenCode
-        )
+        self.agent().is_some()
+    }
+
+    pub fn resume_args(self, id: &str) -> Option<Vec<String>> {
+        crate::history::resume_args_for(self.agent()?, id)
     }
 }
 

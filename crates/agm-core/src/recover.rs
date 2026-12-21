@@ -1,85 +1,148 @@
-//! Story 11 (FR-10): recuperar un panel `claude` cuya sesión tmux murió (p. ej. tras `wsl --shutdown`).
-//!
-//! Detección: un panel restaurado desde `state.json` cuya sesión no figura en `tmux list-sessions` está muerto.
-//! Recuperación: la app abre la sesión con el mismo `tmux new -A -s <sesión>` de siempre (crea la sesión en el mismo
-//! cwd y con el mismo nombre, que es único por pestaña/panel, así que 6 sesiones muertas no colisionan), pero el
-//! comando inicial es [`launch_line`] en lugar de `exec claude`. Si la sesión sí estaba viva, tmux ignora el comando.
-//!
-//! Decisión sobre el fallback: `claude --continue` sin conversación previa en esa carpeta sale enseguida con error.
-//! `--resume` abriría un selector interactivo, inútil en un relanzamiento automático, así que el fallback es
-//! `claude` limpio. Solo se aplica si `--continue` falla en menos de [`FAST_FAIL_SECS`] s: una salida con error tras
-//! una sesión larga (o un `/exit`) no relanza nada.
+//! Story 177 (FR-120, S345). `tmux new -A` ignora el comando si la sesión sigue viva.
+//! En una sesión recreada, solo se permite el ID exacto de ese panel. Si falta o el agente
+//! lo rechaza, `remain-on-exit` conserva el mensaje y la UI ofrece elegir en Historial.
+use crate::claude::AgentId;
 use crate::model::LiveSession;
 
-/// Un `claude --continue` que acaba con error antes de esto se considera "no hay conversación": se lanza `claude` limpio.
-pub const FAST_FAIL_SECS: u32 = 15;
-
-/// Pausa tras imprimir el aviso de recuperación: la TUI de `claude` limpia la pantalla nada más arrancar y sin pausa
-/// el aviso no llega a verse (QA 11). Solo se aplica a paneles recuperados (tras reinicio de WSL), no al arranque normal.
-pub const NOTICE_SECS: &str = "1.5";
-
-fn first_args_suffix(args: &[String]) -> Option<String> {
-    let safe = |a: &String| {
-        !a.is_empty()
-            && a.len() <= 80
-            && a.bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'=' | b'-'))
-    };
-    (!args.is_empty() && args.iter().all(safe)).then(|| args.join(" "))
+fn agent(cmd: &str) -> Option<AgentId> {
+    let bin = cmd.split_whitespace().next()?.rsplit('/').next()?;
+    match bin {
+        "claude" => Some(AgentId::Claude),
+        "agy" | "antigravity" => Some(AgentId::Antigravity),
+        _ => crate::agents::fg_agent(bin),
+    }
 }
 
-/// `true` si el comando del panel es `claude` (con o sin argumentos).
+/// `true` si el comando del panel es Claude (con o sin argumentos).
 pub fn is_claude_cmd(cmd: &str) -> bool {
-    cmd.split_whitespace().next() == Some("claude")
+    agent(cmd) == Some(AgentId::Claude)
 }
 
-/// `true` si el comando del panel es un agente recuperable (`claude`, `agy`, `codex` u `opencode`).
+/// Incluye agentes que todavía no admiten reanudar por ID, para no iniciarlos en limpio.
 pub fn is_agent_cmd(cmd: &str) -> bool {
-    matches!(
-        cmd.split_whitespace().next(),
-        Some("claude" | "agy" | "codex" | "opencode")
-    )
+    agent(cmd).is_some()
 }
 
-/// `true` si hay que recuperar el panel: venía de `state.json`, es de un agente (`claude`/`agy`) y su sesión no está viva.
+/// Diagnóstico a partir de una instantánea. Al abrir, la decisión final corresponde a `tmux new -A`.
 pub fn needs_recovery(restored: bool, cmd: &str, session: &str, live: &[LiveSession]) -> bool {
     restored && is_agent_cmd(cmd) && !live.iter().any(|l| l.name == session)
 }
 
-/// Línea para `bash -lc`: texto fijo más el `cmd` configurado por el usuario (nunca rutas ni nombres de sesión).
-/// Sin recuperación es el `exec <cmd>` de siempre.
-///
-/// Story 153 (S328): `first_args` (p. ej. `["--resume", "<id>"]`) se añade SOLO al primer arranque (`recover = false`):
-/// `exec claude --resume <id>` o `exec agy --resume <id>`. En una recuperación manda `--continue` (la sesión reanudada
-/// es la más reciente de la carpeta). Defensa en profundidad (R103): si algún argumento no es `[0-9A-Za-z_.=-]+`, no se
-/// añade ninguno.
-pub fn launch_line(cmd: &str, recover: bool, first_args: &[String]) -> String {
-    if !recover {
-        // QA 153: solo un comando de agente (`claude`/`agy`) admite `first_args` (un panel bash heredado por `..tab.clone()` no los recibe).
-        return match first_args_suffix(first_args).filter(|_| is_agent_cmd(cmd)) {
-            Some(a) => format!("exec {cmd} {a}"),
-            None => format!("exec {cmd}"),
-        };
+const MISSING: &str = "Falta un identificador válido para reanudar.";
+const FAILED: &str = "No se pudo reanudar la conversación.";
+
+/// Se admiten opciones de configuración como `claude --model x`. Si el comando ya
+/// selecciona otra sesión, se usa únicamente el ejecutable con el ID del panel.
+fn resume_cmd(cmd: &str) -> Option<&str> {
+    if !cmd
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b" \t_./-=:+@".contains(&b))
+    {
+        return None;
     }
-    let bin = cmd.split_whitespace().next().unwrap_or("claude");
-    let cont_args = if bin == "codex" {
-        "resume --last"
-    } else {
-        "--continue"
+    let mut words = cmd.split_ascii_whitespace();
+    let bin = words.next()?;
+    let conflict = words.any(|arg| {
+        matches!(
+            arg.split('=').next().unwrap_or_default(),
+            "--" | "resume"
+                | "--continue"
+                | "--last"
+                | "--resume"
+                | "--session"
+                | "--session-id"
+                | "--fork-session"
+                | "--fork"
+        ) || arg.starts_with("-c")
+            || arg.starts_with("-r")
+            || arg.starts_with("-s")
+    });
+    Some(if conflict { bin } else { cmd })
+}
+
+fn notice(reason: &str) -> String {
+    // tmux puede desplazar la primera fila al historial al mostrar la marca de salida.
+    // El atajo es reasignable. Pasarlo como dato literal de printf, nunca como formato.
+    let shortcut =
+        crate::shortcuts::effective(crate::shortcuts::SESSION_HISTORY).replace('\'', "'\\''");
+    format!("printf '\\n[AGCIA] {reason}\\n%s\\n' 'Elige otra sesión en Historial ({shortcut}).'")
+}
+
+fn unavailable(reason: &str) -> String {
+    format!("{}; exit 1", notice(reason))
+}
+
+/// Línea para `bash -lc`. La reanudación desde Historial y la de un panel restaurado usan
+/// la misma validación y nunca sustituyen la conversación por una nueva.
+pub fn launch_line(cmd: &str, restored: bool, first_args: &[String]) -> String {
+    launch_with(cmd, restored, first_args, str::to_owned)
+}
+
+fn launch_with(
+    cmd: &str,
+    restored: bool,
+    first_args: &[String],
+    run: impl FnOnce(&str) -> String,
+) -> String {
+    let Some(agent) = agent(cmd) else {
+        // Un shell nunca hereda los argumentos de un panel de agente. Si no se reconoce
+        // el programa de una petición de reanudación, no se ejecuta a ciegas.
+        let bin = cmd.split_whitespace().next().unwrap_or_default();
+        if !first_args.is_empty() && !crate::sessions::is_shell(bin) {
+            return unavailable(FAILED);
+        }
+        return format!("exec {cmd}");
     };
-    // `set -m` (control de trabajos): sin él `claude --continue` comparte el grupo de procesos del `bash -lc` y tmux informa
-    // `bash` como proceso en primer plano, con lo que la confirmación al cerrar (S42, story 23) no detectaría el agente.
-    format!(
-        "set -m; printf '\\033[2m[agm] sesion tmux recreada: {bin} {cont_args}\\033[0m\\n'; sleep {NOTICE_SECS}; \
-         t=$SECONDS; {cmd} {cont_args}; rc=$?; \
-         if [ $rc -ne 0 ] && [ $((SECONDS-t)) -lt {FAST_FAIL_SECS} ]; then \
-         printf '\\033[2m[agm] sin conversacion previa: {bin} limpio\\033[0m\\n'; sleep {NOTICE_SECS}; exec {cmd}; fi; exit $rc"
-    )
+    if !restored && first_args.is_empty() {
+        return run(&format!("exec {cmd}"));
+    }
+    // Solo la pareja exacta del proveedor. Un ID nunca se interpreta como opción.
+    let valid = matches!(first_args, [_, id] if
+        crate::history::resume_args_for(agent, id).as_deref() == Some(first_args));
+    if !valid {
+        return unavailable(MISSING);
+    }
+    let Some(cmd) = resume_cmd(cmd) else {
+        return unavailable(FAILED);
+    };
+    let provider = run(&format!("{cmd} {} {}", first_args[0], first_args[1]));
+    // El control de trabajos mantiene al agente en primer plano para tmux (S42).
+    // Conservar el código del proveedor incluso cuando su mensaje no sea visible.
+    let error = notice(FAILED);
+    format!("set -m; {provider} || {{ rc=$?; {error}; exit \"$rc\"; }}")
+}
+
+/// Doble de QA para los agentes, incluido el caso de ID rechazado. Solo se muestra el
+/// comando en el terminal de prueba. Nunca se ejecuta el proveedor ni se escribe en el log.
+#[cfg(any(feature = "test-hooks", test))]
+pub fn simulated_launch_line(
+    cmd: &str,
+    restored: bool,
+    first_args: &[String],
+    unavailable: Option<&str>,
+) -> String {
+    launch_with(cmd, restored, first_args, |line| {
+        let display = line
+            .strip_prefix("exec ")
+            .unwrap_or(line)
+            .replace('\'', "'\\''");
+        let end = if first_args
+            .get(1)
+            .is_some_and(|id| Some(id.as_str()) == unavailable)
+        {
+            "false"
+        } else {
+            "exec bash"
+        };
+        format!("printf '%s\\n' '[agm-test] exec {display}'; {end}")
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const CHOOSE: &str = "Elige otra sesión en Historial (Ctrl+Shift+A).";
 
     fn live(n: &str) -> LiveSession {
         LiveSession {
@@ -113,64 +176,94 @@ mod tests {
         assert!(!needs_recovery(true, "claudex", "a-2", &l));
         assert!(needs_recovery(true, "agy", "a-2", &l));
         assert!(!needs_recovery(true, "agy", "a-1", &l));
-        assert_eq!(
-            launch_line("agy", false, &["--resume".into(), "conv-1".into()]),
-            "exec agy --resume conv-1"
-        );
-        assert!(launch_line("agy", true, &[]).contains("agy --continue;"));
         assert!(needs_recovery(true, "codex", "a-2", &l));
         assert!(needs_recovery(true, "opencode", "a-2", &l));
-        assert_eq!(
-            launch_line("codex", false, &["resume".into(), "cx-1".into()]),
-            "exec codex resume cx-1"
-        );
-        assert_eq!(
-            launch_line("opencode", false, &["--session".into(), "ses_1".into()]),
-            "exec opencode --session ses_1"
-        );
-        let cx_rec = launch_line("codex", true, &[]);
-        assert!(cx_rec.contains("codex resume --last;") && cx_rec.contains("exec codex;"));
-        let oc_rec = launch_line("opencode", true, &[]);
-        assert!(oc_rec.contains("opencode --continue;") && oc_rec.contains("exec opencode;"));
+        assert!(needs_recovery(true, "gemini", "a-2", &l));
     }
 
     #[test]
-    fn primer_arranque_con_resume_y_sin_args_identica() {
-        let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        assert_eq!(
-            launch_line("claude", false, &a(&["--resume", "abc-123_X"])),
-            "exec claude --resume abc-123_X"
-        );
-        // Regresión: sin first_args todo igual que antes; la recuperación sigue con --continue y no usa first_args.
+    fn nuevos_y_shell_sin_cambios() {
         assert_eq!(launch_line("claude", false, &[]), "exec claude");
-        let rec = launch_line("claude", true, &[]);
-        assert_eq!(rec, launch_line("claude", true, &a(&["--resume", "abc"])));
-        assert!(rec.contains("claude --continue;") && !rec.contains("--resume"));
-        // QA 153: un comando que no es claude ignora first_args.
-        assert_eq!(
-            launch_line("bash", false, &a(&["--resume", "abc"])),
-            "exec bash"
-        );
-        // Hostil: un argumento inseguro descarta todos.
-        for bad in ["abc'; rm -rf ~", "../x", "a b", "$(x)", "", "a;b"] {
-            assert_eq!(
-                launch_line("claude", false, &a(&["--resume", bad])),
-                "exec claude",
-                "{bad}"
-            );
+        assert_eq!(launch_line("codex", false, &[]), "exec codex");
+        let args = crate::history::resume_args("abc").unwrap();
+        for restored in [false, true] {
+            assert_eq!(launch_line("bash", restored, &args), "exec bash");
         }
     }
 
     #[test]
-    fn linea() {
-        assert_eq!(launch_line("claude", false, &[]), "exec claude");
-        assert_eq!(launch_line("bash", false, &[]), "exec bash");
-        let l = launch_line("claude", true, &[]);
-        assert!(
-            l.contains("claude --continue;") && l.contains("exec claude;"),
-            "{l}"
+    fn historial_y_restauracion_exigen_el_id_del_proveedor() {
+        for (cmd, expected) in [
+            ("claude --model x", "--resume"),
+            ("agy", "--resume"),
+            ("codex", "resume"),
+            ("codex-cli", "resume"),
+            ("opencode", "--session"),
+            ("opencode-cli", "--session"),
+        ] {
+            let args = [expected.into(), "abc-123_X".into()];
+            for restored in [false, true] {
+                let line = launch_line(cmd, restored, &args);
+                assert!(
+                    line.contains(&format!("{cmd} {expected} abc-123_X ||")),
+                    "{line}"
+                );
+                assert!(!line.contains("--continue") && !line.contains("--last"));
+                assert!(line.contains(FAILED) && line.contains(CHOOSE));
+            }
+        }
+    }
+
+    #[test]
+    fn sin_id_o_seleccion_ambigua_no_invoca_ningun_agente() {
+        let missing = launch_line("claude", true, &[]);
+        assert!(missing.contains(MISSING) && missing.contains(CHOOSE));
+        assert!(!missing.contains("claude"));
+        for agent in ["agy", "codex", "opencode", "gemini"] {
+            assert_eq!(launch_line(agent, true, &[]), missing);
+        }
+        for args in [
+            vec!["--resume"],
+            vec!["--resume", "abc", "--continue"],
+            vec!["resume", "abc"],
+            vec!["--resume", "fg:claude:abc"],
+            vec!["--resume", "--last"],
+            vec!["--resume", "a b"],
+            vec!["--resume", "$(x)"],
+            vec!["--resume", ""],
+        ] {
+            let args: Vec<_> = args.into_iter().map(str::to_owned).collect();
+            assert_eq!(launch_line("claude", true, &args), missing);
+            assert_eq!(launch_line("claude", false, &args), missing);
+        }
+        let args = crate::history::resume_args("abc").unwrap();
+        for cmd in ["gemini", "codex", "opencode"] {
+            assert_eq!(launch_line(cmd, true, &args), missing);
+        }
+        for cmd in ["claude ; echo", "unknown"] {
+            assert_eq!(launch_line(cmd, true, &args), unavailable(FAILED));
+        }
+    }
+
+    #[test]
+    fn el_id_exacto_prevalece_sobre_selectores_del_comando() {
+        let args = crate::history::resume_args("conv-A").unwrap();
+        for cmd in [
+            "claude --continue",
+            "claude -c",
+            "claude --resume=other",
+            "claude -rother",
+        ] {
+            assert_eq!(
+                launch_line(cmd, true, &args),
+                launch_line("claude", true, &args)
+            );
+        }
+        let args = crate::history::resume_args_for(AgentId::Codex, "conv-B").unwrap();
+        assert_eq!(
+            launch_line("codex resume --last", true, &args),
+            launch_line("codex", true, &args)
         );
-        assert!(l.starts_with("set -m;"), "{l}");
     }
 
     /// QA 23 D2: en un panel recuperado, tmux debe informar el programa (no `bash`) como primer plano.
@@ -182,15 +275,16 @@ mod tests {
         if Command::new("tmux").arg("-V").output().is_err() {
             return;
         }
-        let id = std::process::id();
-        let d = std::env::temp_dir().join(format!("agm-rec-fg-{id}"));
-        std::fs::create_dir_all(&d).unwrap();
-        let f = d.join("claude");
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("claude");
         std::fs::write(&f, "#!/bin/sh\nexec sleep 30\n").unwrap();
         std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let sock = format!("agmtest{id}");
-        let path = format!("{}:{}", d.display(), std::env::var("PATH").unwrap());
-        let line = launch_line("claude", true, &[]).replace(&format!("sleep {NOTICE_SECS};"), "");
+        let sock = format!("agmtest-{}", crate::empty::new_nonce());
+        let line = launch_line(
+            f.to_str().unwrap(),
+            true,
+            &crate::history::resume_args("conv-1").unwrap(),
+        );
         let ok = Command::new("tmux")
             .args([
                 "-L",
@@ -203,7 +297,6 @@ mod tests {
                 "-c",
                 &line,
             ])
-            .env("PATH", path)
             .status()
             .unwrap()
             .success();
@@ -216,7 +309,6 @@ mod tests {
         let _ = Command::new("tmux")
             .args(["-L", &sock, "kill-server"])
             .status();
-        let _ = std::fs::remove_dir_all(&d);
         assert!(ok);
         let r = crate::sessions::parse_fg(
             &String::from_utf8_lossy(&out.stdout),
@@ -230,56 +322,68 @@ mod tests {
         );
     }
 
-    /// Ejecuta la línea con un `claude` falso en el PATH (solo Linux/WSL; en Windows lo cubre el e2e).
     #[cfg(unix)]
-    fn run(script: &str) -> (i32, String) {
-        use std::os::unix::fs::PermissionsExt;
-        let d = std::env::temp_dir().join(format!(
-            "agm-rec-{}-{:?}",
-            std::process::id(),
-            std::thread::current().id()
-        ));
-        std::fs::create_dir_all(&d).unwrap();
-        let f = d.join("claude");
-        std::fs::write(&f, format!("#!/bin/sh\n{script}\n")).unwrap();
-        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let path = format!("{}:{}", d.display(), std::env::var("PATH").unwrap());
-        let o = std::process::Command::new("bash")
+    fn run(cwd: &std::path::Path, line: &str) -> (i32, String) {
+        let out = std::process::Command::new("/bin/bash")
             .arg("-c")
-            .arg(launch_line("claude", true, &[]))
-            .env("PATH", path)
+            .arg(line)
+            .current_dir(cwd)
+            .env("PATH", cwd)
             .output()
             .unwrap();
-        let _ = std::fs::remove_dir_all(&d);
         (
-            o.status.code().unwrap(),
-            String::from_utf8_lossy(&o.stdout).to_string(),
+            out.status.code().unwrap(),
+            String::from_utf8(out.stdout).unwrap(),
         )
     }
 
+    /// Mismo proyecto, dos paneles con su propio ID. Un tercer ID no está disponible y
+    /// el cuarto panel carece de ID. El doble registra todos los intentos de lanzamiento.
     #[cfg(unix)]
     #[test]
-    fn continue_ok_no_relanza() {
-        let (rc, out) = run("echo ARGS:$*; exit 0");
-        assert_eq!(rc, 0);
-        assert!(
-            out.contains("ARGS:--continue")
-                && !out.contains("limpio")
-                && out.matches("ARGS:").count() == 1,
-            "{out}"
+    fn mismo_cwd_dos_ids_y_error_sin_sustitucion() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let file = d.path().join("claude");
+        std::fs::write(
+            &file,
+            r#"#!/bin/sh
+echo "$*" >> invocaciones
+echo "ARGS:$*"
+[ "$2" != "no-disponible" ] || exit 23
+"#,
+        )
+        .unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let resume = |id| {
+            let args = crate::history::resume_args(id).unwrap_or_default();
+            run(d.path(), &launch_line("claude", true, &args))
+        };
+        for id in ["conv-A", "conv-B"] {
+            assert_eq!(resume(id), (0, format!("ARGS:--resume {id}\n")));
+        }
+        let (rc, out) = resume("no-disponible");
+        assert_eq!(rc, 23);
+        assert!(out.contains(FAILED) && out.contains(CHOOSE), "{out}");
+        let (rc, out) = resume("");
+        assert_ne!(rc, 0);
+        assert!(out.contains(MISSING) && out.contains(CHOOSE), "{out}");
+        let log = std::fs::read_to_string(d.path().join("invocaciones")).unwrap();
+        assert_eq!(
+            log,
+            "--resume conv-A\n--resume conv-B\n--resume no-disponible\n"
         );
     }
 
     #[cfg(unix)]
     #[test]
-    fn sin_conversacion_cae_a_claude_limpio() {
-        let (rc, out) = run("echo ARGS:[$*]; [ \"$1\" = --continue ] && exit 1; exit 0");
-        assert_eq!(rc, 0);
-        assert!(
-            out.contains("ARGS:[--continue]")
-                && out.contains("ARGS:[]")
-                && out.contains("claude limpio"),
-            "{out}"
-        );
+    fn doble_qa_informa_el_rechazo_sin_abrir_otra_sesion() {
+        let d = tempfile::tempdir().unwrap();
+        let args = crate::history::resume_args_for(AgentId::Codex, "conv-X").unwrap();
+        let line = simulated_launch_line("codex", true, &args, Some("conv-X"));
+        let (rc, out) = run(d.path(), &line);
+        assert_ne!(rc, 0);
+        assert!(out.contains("[agm-test] exec codex resume conv-X"), "{out}");
+        assert!(out.contains(FAILED) && out.contains(CHOOSE), "{out}");
     }
 }

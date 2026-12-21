@@ -4,22 +4,48 @@
 //!   reutilizar un panel existente de la pestaña, y controla la confirmación de confianza por `sha256`.
 //! - [`TaskRunView`] muestra siempre el **comando exacto** (sin interpolar el nombre) y el directorio antes de ejecutar.
 use crate::theme::{self as th, ActiveTheme};
-use agm_core::layout::PaneId;
+use agm_core::layout::{PaneId, PaneKind};
 use agm_core::tasks::Task;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TargetChoice {
     NewPanel,
-    Pane(PaneId),
+    Pane(TaskShell),
+}
+
+/// El número de panel se puede reutilizar al restaurar una pestaña o reiniciar una vista.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TaskShell {
+    pub id: PaneId,
+    pub session: String,
+    pub view: EntityId,
+    pub nonce: String,
+}
+
+impl TaskShell {
+    pub fn candidate(
+        id: PaneId,
+        session: &str,
+        view: EntityId,
+        nonce: &str,
+        kind: PaneKind,
+        ready: bool,
+    ) -> Option<Self> {
+        (kind == PaneKind::Bash && ready && !nonce.is_empty()).then(|| Self {
+            id,
+            session: session.to_owned(),
+            view,
+            nonce: nonce.to_owned(),
+        })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PanelOption {
-    pub id: PaneId,
+    pub shell: TaskShell,
     pub label: String,
-    pub alive: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -65,13 +91,13 @@ impl TaskRunModel {
         self.sel = i.min(self.options.len());
     }
 
-    pub fn target(&self) -> TargetChoice {
+    pub fn target(&self) -> Option<TargetChoice> {
         if self.sel == 0 {
-            TargetChoice::NewPanel
+            Some(TargetChoice::NewPanel)
         } else {
             self.options
                 .get(self.sel - 1)
-                .map_or(TargetChoice::NewPanel, |o| TargetChoice::Pane(o.id))
+                .map(|o| TargetChoice::Pane(o.shell.clone()))
         }
     }
 }
@@ -102,9 +128,12 @@ impl TaskRunView {
     }
 
     fn confirm(&mut self, cx: &mut Context<Self>) {
+        let Some(target) = self.m.target() else {
+            return;
+        };
         cx.emit(TaskRunEvent::Run {
             task: self.m.task.clone(),
-            target: self.m.target(),
+            target,
             confirm_trust: !self.m.trusted,
         });
     }
@@ -139,51 +168,46 @@ impl Render for TaskRunView {
         } else {
             format!("Confirmar tarea: {}", self.m.task.name)
         };
-        let row_box =
-            |id: (&'static str, usize), label: String, meta: String, warn_meta: bool, on: bool| {
-                th::text(div(), t.text.base)
-                    .id(id)
-                    .h(px(t.heights.palette_row))
-                    .pl(px(if on {
-                        t.space.s3 - t.borders.marker
-                    } else {
-                        t.space.s3
-                    }))
-                    .pr(px(t.space.s3))
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(t.space.s3))
-                    .cursor_pointer()
-                    .border_l(px(if on {
-                        t.borders.marker
-                    } else {
-                        t.borders.hairline
-                    }))
-                    .border_color(c(if on { t.accent.base } else { t.border.subtle }))
-                    .when(on, |d| d.bg(c(t.selection)))
-                    .when(!on, |d| d.hover(|s| s.bg(c(t.bg.raised))))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .text_color(c(if on { t.fg.primary } else { t.fg.secondary }))
-                            .child(label),
-                    )
-                    .child(
-                        th::text(div(), t.text.xs)
-                            .flex_none()
-                            .text_color(c(if warn_meta {
-                                t.status.error.fg
-                            } else {
-                                t.fg.muted
-                            }))
-                            .child(meta),
-                    )
-            };
+        let row_box = |id: (&'static str, usize), label: String, meta: String, on: bool| {
+            th::text(div(), t.text.base)
+                .id(id)
+                .h(px(t.heights.palette_row))
+                .pl(px(if on {
+                    t.space.s3 - t.borders.marker
+                } else {
+                    t.space.s3
+                }))
+                .pr(px(t.space.s3))
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap(px(t.space.s3))
+                .cursor_pointer()
+                .border_l(px(if on {
+                    t.borders.marker
+                } else {
+                    t.borders.hairline
+                }))
+                .border_color(c(if on { t.accent.base } else { t.border.subtle }))
+                .when(on, |d| d.bg(c(t.selection)))
+                .when(!on, |d| d.hover(|s| s.bg(c(t.bg.raised))))
+                .child(
+                    div()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .text_color(c(if on { t.fg.primary } else { t.fg.secondary }))
+                        .child(label),
+                )
+                .child(
+                    th::text(div(), t.text.xs)
+                        .flex_none()
+                        .text_color(c(t.fg.muted))
+                        .child(meta),
+                )
+        };
 
         let mut list = div()
             .flex()
@@ -202,7 +226,6 @@ impl Render for TaskRunView {
                     } else {
                         "panel nuevo en la raíz".into()
                     },
-                    false,
                     self.m.sel == 0,
                 )
                 .on_click(cx.listener(|this, e: &ClickEvent, _w, cx| {
@@ -216,13 +239,6 @@ impl Render for TaskRunView {
         for (idx, opt) in self.m.options.iter().enumerate() {
             let row_idx = idx + 1;
             let on = self.m.sel == row_idx;
-            let meta = if !opt.alive {
-                "sin sesión viva".into()
-            } else if self.m.task.dir.is_some() {
-                "panel existente (su carpeta)".into()
-            } else {
-                "panel existente".into()
-            };
             list = list.child(
                 div()
                     .border_t(px(t.borders.hairline))
@@ -231,8 +247,7 @@ impl Render for TaskRunView {
                         row_box(
                             ("tarea-destino", row_idx),
                             opt.label.clone(),
-                            meta,
-                            !opt.alive,
+                            "verificar shell y carpeta".into(),
                             on,
                         )
                         .on_click(cx.listener(
@@ -248,14 +263,7 @@ impl Render for TaskRunView {
             );
         }
 
-        let dir_note = if self.m.task.dir.is_some() && self.m.sel > 0 {
-            format!(
-                "Directorio configurado: {} (solo aplica al abrir un panel nuevo)",
-                self.m.dir_label
-            )
-        } else {
-            format!("Directorio: {}", self.m.dir_label)
-        };
+        let dir_note = format!("Directorio: {}", self.m.dir_label);
 
         let run_label = if self.m.trusted {
             "Ejecutar"
@@ -391,7 +399,7 @@ impl Render for TaskRunView {
 
 #[cfg(test)]
 mod tests {
-    use super::{PanelOption, TargetChoice, TaskRunModel};
+    use super::{PaneKind, PanelOption, TargetChoice, TaskRunModel, TaskShell};
     use agm_core::tasks::Task;
 
     fn sample_task() -> Task {
@@ -405,6 +413,10 @@ mod tests {
 
     #[test]
     fn seleccion_de_panel_y_confirmacion() {
+        let first =
+            TaskShell::candidate(1, "web-1", 12.into(), "inicio-1", PaneKind::Bash, true).unwrap();
+        let second =
+            TaskShell::candidate(2, "web-2", 14.into(), "inicio-2", PaneKind::Bash, true).unwrap();
         let mut m = TaskRunModel::new(
             sample_task(),
             "Raíz / apps/web".into(),
@@ -412,26 +424,45 @@ mod tests {
             false,
             vec![
                 PanelOption {
-                    id: 1,
+                    shell: first.clone(),
                     label: "bash 1".into(),
-                    alive: true,
                 },
                 PanelOption {
-                    id: 2,
-                    label: "claude 2".into(),
-                    alive: false,
+                    shell: second.clone(),
+                    label: "bash 2".into(),
                 },
             ],
         );
         assert_eq!(m.count(), 3);
-        assert_eq!(m.target(), TargetChoice::NewPanel);
+        assert_eq!(m.target(), Some(TargetChoice::NewPanel));
         m.move_sel(1);
-        assert_eq!(m.target(), TargetChoice::Pane(1));
+        let restarted =
+            TaskShell::candidate(1, "web-1", 12.into(), "reinicio", PaneKind::Bash, true).unwrap();
+        assert_ne!(m.target(), Some(TargetChoice::Pane(restarted)));
+        assert_eq!(m.target(), Some(TargetChoice::Pane(first)));
         m.move_sel(1);
-        assert_eq!(m.target(), TargetChoice::Pane(2));
+        assert_eq!(m.target(), Some(TargetChoice::Pane(second)));
         m.move_sel(5);
         assert_eq!(m.sel, 2);
+        m.options.clear();
+        assert_eq!(m.target(), None);
         m.move_sel(-5);
-        assert_eq!(m.target(), TargetChoice::NewPanel);
+        assert_eq!(m.target(), Some(TargetChoice::NewPanel));
+    }
+
+    #[test]
+    fn agentes_y_shell_sin_sesion_disponible_no_son_destinos() {
+        assert!(TaskShell::candidate(0, "p-0", 1.into(), "", PaneKind::Bash, true).is_none());
+        for kind in [
+            PaneKind::Claude,
+            PaneKind::Codex,
+            PaneKind::OpenCode,
+            PaneKind::Antigravity,
+        ] {
+            assert!(TaskShell::candidate(0, "p-0", 1.into(), "inicio", kind, true).is_none());
+        }
+        assert!(
+            TaskShell::candidate(0, "p-0", 1.into(), "inicio", PaneKind::Bash, false).is_none()
+        );
     }
 }

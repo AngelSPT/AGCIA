@@ -126,18 +126,13 @@ fn distro() -> &'static str {
 }
 
 /// Sesiones tmux que la app restauró de `state.json` en este arranque (story 11): se consumen al abrir cada panel.
-static RESTORED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+static RESTORED: std::sync::Mutex<std::collections::BTreeSet<String>> =
+    std::sync::Mutex::new(std::collections::BTreeSet::new());
 
-/// `true` (y la olvida) si la sesión venía de `state.json` en este arranque.
+/// La sesión de la pestaña también aparece en el layout. Solo se consume una vez,
+/// incluso si más adelante se reutiliza el nombre para un panel nuevo.
 fn take_restored(session: &str) -> bool {
-    let mut r = RESTORED.lock_ok();
-    match r.iter().position(|s| s == session) {
-        Some(i) => {
-            r.swap_remove(i);
-            true
-        }
-        None => false,
-    }
+    RESTORED.lock_ok().remove(session)
 }
 
 /// Sesiones vivas del servidor tmux del socket (nombre + carpeta). Sin servidor o sin wsl: lista vacía.
@@ -297,10 +292,10 @@ fn resolve_launch(
         log!("{w}");
     }
     if l.persist && loaded.existed {
-        // Story 11: sesiones que vienen de `state.json` (pestañas y paneles). Solo estas se recuperan con `--continue`.
+        // Story 177: solo las sesiones restauradas exigen una referencia si tmux las perdió.
         let mut r = RESTORED.lock_ok();
         for t in &l.ws.tabs {
-            r.push(t.session.clone());
+            r.insert(t.session.clone());
             r.extend(
                 t.layout
                     .iter()
@@ -501,6 +496,22 @@ fn main() {
     log!("salida limpia");
 }
 
+/// La simulación de QA cubre inicio, restauración y reinicio desde la banda de panel muerto.
+#[cfg(windows)]
+fn panel_launch_line(cmd: &str, restored: bool, first_args: &[String]) -> String {
+    #[cfg(feature = "test-hooks")]
+    if std::env::var_os("AGM_TEST_FAKE_CLAUDE").is_some() {
+        let unavailable = std::env::var("AGM_TEST_UNAVAILABLE_ID").ok();
+        return agm_core::recover::simulated_launch_line(
+            cmd,
+            restored,
+            first_args,
+            unavailable.as_deref(),
+        );
+    }
+    agm_core::recover::launch_line(cmd, restored, first_args)
+}
+
 #[cfg(windows)]
 #[allow(clippy::too_many_arguments)]
 fn term_config(
@@ -515,9 +526,9 @@ fn term_config(
 ) -> agm_ui::WorkspaceConfig {
     use agm_core::conpty::{ConPty, ConptyApi};
     use agm_core::model::Tab;
-    use agm_core::pty::{tmux_argv_cwd_nonce, Spec};
+    use agm_core::pty::{tmux_attach_argv, tmux_pane_argv, Spec};
     use agm_core::session::TermSession;
-    use std::sync::{Arc, Mutex};
+    use std::sync::Arc;
     let agm_core::model::Launch {
         ws,
         socket,
@@ -536,12 +547,8 @@ fn term_config(
     #[cfg(not(feature = "test-hooks"))]
     let _ = (bench, bench_n, out, tp);
     #[cfg(feature = "test-hooks")]
-    let first = Arc::new(Mutex::new(Some((bench, bench_n, out, tp))));
+    let first = Arc::new(std::sync::Mutex::new(Some((bench, bench_n, out, tp))));
     let sock = socket.clone();
-    // Story 11: una sola consulta `list-sessions` compartida por todos los paneles restaurados (las aperturas corren
-    // en hilos propios; el resto espera a la primera). Se hace justo antes de abrir, no al arrancar.
-    let live_once: Arc<Mutex<Option<Vec<agm_core::model::LiveSession>>>> =
-        Arc::new(Mutex::new(None));
     // Un helper por distro para todo (árbol, Panel y scrollback de tmux, story 71): el pool se crea una vez.
     let pool = helper_pool();
     // Story 71: canal de scrollback compartido por todos los paneles (un único aviso de modo degradado por app).
@@ -554,18 +561,20 @@ fn term_config(
     let (pool_links, pool_capture) = (pool.clone(), pool.clone());
     let make_term: Box<dyn Fn(&Tab) -> agm_ui::TermConfig> = Box::new(move |tab: &Tab| {
         let (cmd, cwd, session) = (tab.cmd.clone(), tab.cwd.clone(), tab.session.clone());
-        // Story 153 (S328): argumentos del primer arranque (`--resume <id>`); no persistidos ni usados en la recuperación.
+        // Argumentos transitorios de Historial o reconstruidos del ID guardado de este panel.
         let first_args = tab.first_args.clone();
         let drop_dir = cwd.clone();
         let (socket, conf) = (sock.clone(), conf.clone());
-        log!("terminal: cmd={cmd} cwd={cwd:?} sesion={session}");
+        log!("terminal: sesion={session}");
         #[cfg(feature = "test-hooks")]
         let cmd_name = cmd.clone();
         // QA 24 D8: marca única de este lanzamiento para la línea de «proceso terminado» de tmux.
         let nonce = agm_core::empty::new_nonce();
         let nonce_cfg = nonce.clone();
-        let restored = !no_tmux && take_restored(&session);
-        let (live_once, sock2) = (live_once.clone(), sock.clone());
+        let restored = take_restored(&session);
+        let resume_attempt = ((restored || !first_args.is_empty())
+            && agm_core::recover::is_agent_cmd(&cmd))
+        .then_some(!first_args.is_empty());
         #[cfg(feature = "test-hooks")]
         let quiet_ms = if cmd == "claude" { 4000 } else { 1500 };
         // Story 19: un arrastre iniciado en este terminal que acaba fuera lo deja en modo copia de tmux; el core lo cancela
@@ -581,70 +590,49 @@ fn term_config(
                 agm_core::sessions::cancel_copy_mode(distro(), &sock, &sess, &|s| log!("{s}"));
             }) as Arc<dyn Fn() + Send + Sync>
         });
-        // Story 52: el lanzamiento es reutilizable (`Fn`): el primer arranque (`restored` según state.json) y el REENGANCHE del cliente
-        // tmux de «Recuperar terminal» (`restored = false`: `new -A` se une a la misma sesión viva; nunca recrea ni mata nada).
-        let (sess_for_ops, sock_for_ops) = (session.clone(), sock.clone());
-        let launch = move |cols: u16,
-                           rows: u16,
-                           notify: Arc<dyn Fn() + Send + Sync>,
-                           restored: bool| {
-            let api = ConptyApi::load()?;
-            // `claude` vive en ~/.local/bin, que no está en el PATH no interactivo de `wsl.exe -- cmd`: shell de login.
-            // Con tmux, se anota la carpeta de la sesión (`@agm_cwd`): es la identidad sesión<->carpeta que usa
-            // `Workspace::pick_session` (más fiable que `pane_current_path`, que cambia con un `cd`). Se hace con un
-            // comando tmux encadenado: la ruta nunca entra en una línea de shell (`line` solo lleva el `cmd` del usuario).
-            // `alive`: la sesión sigue en tmux (solo se consulta si el panel viene de state.json).
-            let (recover, alive) = if restored {
-                let mut g = live_once.lock_ok();
-                let live = g.get_or_insert_with(|| list_live(&sock2));
-                (
-                    agm_core::recover::needs_recovery(true, &cmd, &session, live),
-                    live.iter().any(|l| l.name == session),
+        let (sess_for_ops, sock_for_ops) = (session.clone(), socket.clone());
+        let launch =
+            move |cols: u16, rows: u16, notify: Arc<dyn Fn() + Send + Sync>, reattach: bool| {
+                let api = ConptyApi::load()?;
+                let argv = if reattach {
+                    // «Recuperar terminal» solo vuelve a conectar el cliente. El ID del primer
+                    // arranque ya puede haber cambiado por un reinicio explícito del panel.
+                    tmux_attach_argv(&socket, &session)
+                } else {
+                    // new -A decide de forma atómica: conserva el proceso si sigue vivo o ejecuta
+                    // la reanudación exacta si desapareció. Una lista de sesiones podría caducar.
+                    let line = panel_launch_line(&cmd, restored, &first_args);
+                    let sh = ["bash", "-lc", &line];
+                    if no_tmux {
+                        sh.iter().map(|s| s.to_string()).collect()
+                    } else {
+                        let attach = restored || first_args.is_empty();
+                        tmux_pane_argv(
+                            &socket,
+                            conf.as_deref(),
+                            &session,
+                            &cwd,
+                            &sh,
+                            &nonce,
+                            attach,
+                        )
+                    }
+                };
+                let mut spec = Spec::new(cols, rows, cwd.clone(), argv);
+                spec.distro = distro().to_string();
+                // Story 91 (P8): con tmux el scrollback es el de tmux; el historial de alacritty es 0.
+                TermSession::open_with(
+                    cols,
+                    rows,
+                    (!no_tmux).then_some(0),
+                    notify,
+                    Box::new(move |d, e| ConPty::open(&api, &spec, d, e)),
                 )
-            } else {
-                (false, false)
             };
-            if recover {
-                log!("recuperacion: sesion {session} inexistente en tmux; se recrea en {cwd:?} con `{cmd} --continue`");
-            } else if restored && alive {
-                log!("recuperacion: sesion {session} viva; se reengancha");
-            } else if restored {
-                log!("recuperacion: sesion {session} inexistente en tmux; se crea de nuevo (`{cmd}`, sin --continue)");
-            }
-            let line = agm_core::recover::launch_line(&cmd, recover, &first_args);
-            // Story 154 (QA, solo `test-hooks`): `AGM_TEST_FAKE_CLAUDE=1` NO ejecuta `claude`: imprime la línea de lanzamiento
-            // calculada (sin recuperación, sin comillas: solo `exec claude [--resume <id>]`) y deja un shell.
-            #[cfg(feature = "test-hooks")]
-            let line = if !recover
-                && std::env::var_os("AGM_TEST_FAKE_CLAUDE").is_some()
-                && agm_core::recover::is_claude_cmd(&cmd)
-            {
-                log!("terminal: lanzamiento simulado `{line}`");
-                format!("echo '[agm-test] {line}'; exec bash")
-            } else {
-                line
-            };
-            let sh: Vec<&str> = vec!["bash", "-lc", &line];
-            let argv = if no_tmux {
-                sh.iter().map(|s| s.to_string()).collect()
-            } else {
-                tmux_argv_cwd_nonce(&socket, conf.as_deref(), &session, &cwd, &sh, &nonce)
-            };
-            let mut spec = Spec::new(cols, rows, cwd.clone(), argv);
-            spec.distro = distro().to_string();
-            // Story 91 (P8): con tmux el scrollback es el de tmux; el historial de alacritty es 0.
-            TermSession::open_with(
-                cols,
-                rows,
-                (!no_tmux).then_some(0),
-                notify,
-                Box::new(move |d, e| ConPty::open(&api, &spec, d, e)),
-            )
-        };
         let launch = Arc::new(launch);
         let open: agm_ui::Opener = {
             let launch = launch.clone();
-            Box::new(move |cols, rows, notify| launch(cols, rows, notify, restored))
+            Box::new(move |cols, rows, notify| launch(cols, rows, notify, false))
         };
         // Story 82 (§13.3): cwd del panel (`pane_current_path` + `$HOME`) por tmux, para `TmuxOps::cwd` y el resolvedor de enlaces.
         let cwd_fn = (!no_tmux).then(|| scroll_route.cwd_for_session(&sess_for_ops));
@@ -694,7 +682,7 @@ fn term_config(
                         log!("{s}")
                     })
                 }),
-                reopen: Arc::new(move |cols, rows, notify| launch(cols, rows, notify, false)),
+                reopen: Arc::new(move |cols, rows, notify| launch(cols, rows, notify, true)),
                 capture: Arc::new(move |query: &str, case_sensitive: bool| {
                     let req = agm_proto::CaptureReq {
                         socket: sock_c.clone(),
@@ -712,6 +700,7 @@ fn term_config(
         let Some((bench, bench_n, out, tp)) = first.lock_ok().take() else {
             return agm_ui::TermConfig {
                 open,
+                resume_attempt,
                 t_main,
                 log: Arc::new(|s| log!("{s}")),
                 bench: None,
@@ -779,6 +768,7 @@ fn term_config(
     });
         agm_ui::TermConfig {
             open,
+            resume_attempt,
             t_main,
             log: Arc::new(|s| log!("{s}")),
             #[cfg(feature = "test-hooks")]
@@ -888,17 +878,12 @@ fn term_config(
         Arc::new(|s: &[String]| RESTORED.lock_ok().extend(s.iter().cloned()));
     // S47: relanza el proceso de un panel muerto (tmux lo conserva con su salida, `remain-on-exit`).
     let respawn_sock = socket.clone();
-    let respawn: Arc<dyn Fn(&str, &str, bool, &str) + Send + Sync> =
-        Arc::new(move |session: &str, cmd: &str, resume: bool, nonce: &str| {
-            let line = agm_core::recover::launch_line(cmd, resume, &[]);
-            agm_core::sessions::respawn_pane(
-                distro(),
-                &respawn_sock,
-                session,
-                &line,
-                nonce,
-                &|s| log!("{s}"),
-            );
+    let respawn: Arc<dyn Fn(&str, &str, bool, &[String], &str) -> bool + Send + Sync> =
+        Arc::new(move |session, cmd, resume, first_args, nonce| {
+            let line = panel_launch_line(cmd, resume, first_args);
+            agm_core::sessions::respawn_pane(distro(), &respawn_sock, session, &line, nonce, &|s| {
+                log!("{s}")
+            })
         });
     let panel = tree.as_ref().map(|t| agm_ui::PanelConfig {
         pool: t.pool.clone(),
@@ -1179,6 +1164,16 @@ fn term_config(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn panel_principal_se_restaura_una_sola_vez() {
+        let session = "principal-177";
+        RESTORED
+            .lock_ok()
+            .extend([session.to_owned(), session.to_owned()]);
+        assert!(take_restored(session));
+        assert!(!take_restored(session));
+    }
 
     /// Nombres tipográficos (ID 16, o 1 si no hay) de la tabla `name` de un TTF.
     fn families(d: &[u8]) -> Vec<String> {

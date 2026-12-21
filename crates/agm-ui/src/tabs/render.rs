@@ -1301,18 +1301,18 @@ impl WorkspaceView {
             ));
         }
         let mut hl = Vec::new();
-        if let Some(cmd) = d.resume_cmd {
-            body.push_str(" Su conversación se podrá reanudar con ");
+        if d.agent_active {
+            body.push_str(" Se perderá el turno en curso. Podrás buscar la conversación en ");
             let start = body.len();
-            body.push_str(cmd);
+            body.push_str("Historial");
             hl.push((
-                start..start + cmd.len(),
+                start..body.len(),
                 HighlightStyle {
                     color: Some(c(t.fg.primary)),
                     ..Default::default()
                 },
             ));
-            body.push_str(", pero se perderá el turno en curso.");
+            body.push('.');
         }
         if d.queue_items > 0 {
             let nq = d.queue_sessions.len();

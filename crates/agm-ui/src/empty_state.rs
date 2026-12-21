@@ -149,9 +149,9 @@ impl Render for ActionButton {
         } else {
             0.0
         };
-        if (self.ring.target() - want).abs() > f32::EPSILON {
-            self.ring.retarget(want, now, t.motion.fast_ms);
-        }
+        self.ring.retarget(want, now, t.motion.fast_ms);
+        self.hover
+            .retarget(self.hover.target(), now, t.motion.fast_ms);
         let (h, r) = (self.hover.value(now), self.ring.value(now));
         if self.animating(now) {
             motion::next_frame(window);
@@ -545,6 +545,7 @@ pub fn ended_band<T: 'static>(
         .flex_none()
         .flex()
         .flex_row()
+        .flex_wrap()
         .items_center()
         .justify_between()
         .gap(px(t.space.s3))
@@ -560,6 +561,7 @@ pub fn ended_band<T: 'static>(
                 .flex()
                 .flex_row()
                 .flex_wrap()
+                .max_w_full()
                 .justify_end()
                 .flex_none()
                 .gap(px(t.space.s2))

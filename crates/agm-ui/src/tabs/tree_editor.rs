@@ -104,6 +104,8 @@ impl WorkspaceView {
             }
         }
         self.ensure_started(cx);
+        // El Panel puede conocer la conversación antes de que se abra la PTY.
+        self.capture_conversations(cx);
     }
 
     /// Arma UN temporizador hasta el plazo más próximo del pool, solo si quedan paneles en cola (en reposo no hay ninguno).

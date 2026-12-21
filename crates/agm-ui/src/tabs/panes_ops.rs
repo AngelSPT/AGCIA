@@ -21,6 +21,13 @@ impl WorkspaceView {
         v
     }
 
+    /// Para un panel o una plantilla nuevos tampoco se reutilizan nombres de pestañas desacopladas.
+    pub(super) fn reserved_pane_sessions(&self) -> Vec<String> {
+        let mut names = self.used_sessions();
+        names.extend(self.ws.detached_sessions().map(str::to_owned));
+        names
+    }
+
     /// Divide el panel con foco: el nuevo es una sesión tmux propia `<proyecto>-<n>` en la misma carpeta, toma el foco.
     /// La consulta de sesiones vivas (`wsl.exe`, ~100-200 ms) corre en segundo plano; el hilo de UI no se bloquea.
     pub(super) fn split_pane(
@@ -200,36 +207,36 @@ impl WorkspaceView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.add_pane_with(axis, kind, Vec::new(), window, cx)
+        self.add_pane_full(axis, kind, None, None, window, cx)
     }
 
-    /// Story 154 (S328): como `add_pane` pero con argumentos del PRIMER arranque (`["--resume", id]`), solo para paneles `claude`.
-    pub(super) fn add_pane_with(
-        &mut self,
-        axis: Option<Axis>,
-        kind: PaneKind,
-        first_args: Vec<String>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.add_pane_full(axis, kind, first_args, None, None, window, cx)
-    }
-
-    /// Story 162 (FR-110): abre un panel con directorio inicial opcional y una tarea pendiente a ejecutar al arrancar (`StartDone`).
-    #[allow(clippy::too_many_arguments)]
+    /// Una tarea abre su propio shell. Historial abre el ID solicitado en un tmux nuevo.
     pub(super) fn add_pane_full(
         &mut self,
         axis: Option<Axis>,
         kind: PaneKind,
-        first_args: Vec<String>,
-        cwd_override: Option<String>,
-        pending_task: Option<agm_core::tasks::Task>,
+        conversation_id: Option<String>,
+        pending_task: Option<tasks_glue::ProjectTaskRun>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let a = self.ws.active;
         let Some(tab) = self.ws.tabs.get(a).cloned() else {
             return;
+        };
+        let first_args = match &conversation_id {
+            Some(id) => {
+                let Some(args) = kind.resume_args(id) else {
+                    self.notice = Some(
+                        "No se puede reanudar este identificador. Elige otra sesión en Historial."
+                            .into(),
+                    );
+                    cx.notify();
+                    return;
+                };
+                args
+            }
+            None => Vec::new(),
         };
         let (aw, ah) = self.pane_area(window, cx);
         // «+» (`axis == None`) elige él mismo la hoja (`add_balanced`, QA 41 D2): solo cuenta el tope de paneles; con un eje
@@ -247,24 +254,31 @@ impl WorkspaceView {
         cx.spawn_in(window, async move |this, cx| {
             let live = cx.background_executor().spawn(async move { live_fn() }).await;
             let _ = this.update_in(cx, |this, window, cx| {
-                // la pestaña activa pudo cambiar o cerrarse mientras tanto: entonces no se divide nada
+                // La pestaña activa pudo cambiar o cerrarse mientras tanto.
+                if let Some(run) = &pending_task {
+                    if this.ws.active != a || !this.task_project_current(run) || !Self::can_add(&this.views[a].layout, axis) {
+                        return this.task_blocked(cx);
+                    }
+                }
                 if this.ws.tabs.get(a).map(|t| &t.session) != Some(&tab.session) {
                     return;
                 }
                 if !Self::can_add(&this.views[a].layout, axis) {
                     return;
                 }
-                let used = this.used_sessions();
-                let used: Vec<&str> = used.iter().map(String::as_str).collect();
-                let session = model::pick_free_session(&model::session_slug(&tab.project), &tab.cwd, &used, &live);
-                // S328: `first_args` solo en el panel nuevo y solo si es `claude`; nunca se hereda por `..tab.clone()`.
-                let first_args = panes::first_args_for(kind, first_args);
-                let pane_cwd = cwd_override.unwrap_or_else(|| tab.cwd.clone());
+                let used = this.reserved_pane_sessions();
+                let slug = model::session_slug(&tab.project);
+                let (session, pane_cwd) = if let Some(run) = &pending_task {
+                    run.new_shell_target(&slug, &used, &live)
+                } else if conversation_id.is_some() {
+                    // new -A ignoraría los argumentos del Historial al reenganchar otro proceso de la carpeta.
+                    (panes::pick_fresh_session(&slug, &used, &live), tab.cwd.clone())
+                } else {
+                    let used: Vec<&str> = used.iter().map(String::as_str).collect();
+                    (model::pick_free_session(&slug, &tab.cwd, &used, &live), tab.cwd.clone())
+                };
                 let pane_tab = Tab { session: session.clone(), cmd: panes::cmd_for(kind, &this.cfg.cmd), cwd: pane_cwd, first_args, ..tab.clone() };
                 let view = Self::new_term((this.cfg.make_term)(&pane_tab), this.gate.clone(), window, cx);
-                if let Some(t) = pending_task {
-                    this.pending_tasks.insert(view.entity_id(), t);
-                }
                 let tp = &mut this.views[a];
                 let id = match axis {
                     Some(axis) => tp.layout.split(axis),
@@ -280,7 +294,10 @@ impl WorkspaceView {
                         }
                     }
                 };
-                tp.panes.insert(id, panes::Pane { view, started: false, session: session.clone(), kind, label: None, num: None });
+                if let Some(run) = pending_task {
+                    Self::task_on_shell_start(run, id, session.clone(), &view, cx);
+                }
+                tp.panes.insert(id, panes::Pane { view, started: false, session: session.clone(), kind, conversation_id, label: None, num: None });
                 (this.cfg.log)(format!("panel {id} abierto: sesion={session} tipo={kind:?} paneles={}", tp.layout.len()));
                 this.notice = None;
                 // QA 56 O1: el terminal nuevo recibe el foco de teclado aunque la división se pidiera desde el visor o el árbol.
@@ -375,7 +392,7 @@ impl WorkspaceView {
                     project,
                     sessions: 1,
                     procs: Vec::new(),
-                    resume_cmd: None,
+                    agent_active: false,
                     unknown: false,
                     dont_ask: false,
                     pane: Some((id, label)),
@@ -523,9 +540,6 @@ impl WorkspaceView {
         }
         (self.cfg.log)(format!("cerrar terminal {id} ({session}): confirmación (en primer plano: {procs:?}, no comprobado: {unknown}, cola: {q_items})"));
         let project = title(&self.ws.tabs[i]);
-        let resume_cmd = (!procs.is_empty())
-            .then(|| super::close_recover::pane_resume_cmd(kind))
-            .flatten();
         let label = self
             .views
             .get(i)
@@ -537,7 +551,7 @@ impl WorkspaceView {
             project,
             sessions: 1,
             procs: procs.clone(),
-            resume_cmd,
+            agent_active: !procs.is_empty() && kind.is_agent(),
             unknown,
             dont_ask: false,
             pane: Some((id, label)),

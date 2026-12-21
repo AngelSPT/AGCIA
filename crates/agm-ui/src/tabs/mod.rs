@@ -119,20 +119,18 @@ pub struct WorkspaceConfig {
     /// Procesos en primer plano de las sesiones dadas (tmux `pane_current_command`); corre en un hilo de fondo. `Err` =
     /// no se pudo comprobar. Lo usa la confirmación al cerrar una pestaña (story 23, S42).
     pub fg: Arc<dyn Fn(&[String]) -> Result<Vec<PaneProc>, String> + Send + Sync>,
-    /// Marca sesiones como «restauradas» (si ya no existen en tmux se recuperan con `--continue`, story 11): lo usa la
-    /// reapertura de una pestaña cerrada con `Ctrl+Shift+K` (story 23, S43).
+    /// Marca sesiones como restauradas al reabrir una pestaña desacoplada o al solicitar «Continuar».
     pub mark_restored: Arc<dyn Fn(&[String])>,
-    /// `respawn-pane -k` de la sesión dada con el comando del panel (`true` = continuar la conversación: `--continue`).
-    /// Corre en un hilo de fondo (S47).
-    /// El último argumento es la marca única del nuevo lanzamiento (QA 24 D8).
-    pub respawn: Arc<dyn Fn(&str, &str, bool, &str) + Send + Sync>,
+    /// `respawn-pane` sin matar procesos vivos. Recibe sesión, comando, si debe reanudar,
+    /// argumentos por identificador y marca única. Devuelve si tmux aceptó el relanzamiento.
+    pub respawn: Arc<dyn Fn(&str, &str, bool, &[String], &str) -> bool + Send + Sync>,
     /// Panel global (story 29); `None` = sin driver (pruebas).
     pub panel: Option<PanelConfig>,
     /// Favoritas y recientes (story 43); `None` = no se alimentan (CLI efímeras, pruebas).
     pub folders: Option<Arc<agm_core::folders::FolderStore>>,
     /// Story 156 (FR-106): biblioteca de plantillas (`library.json`); `None` = sin carpeta de estado/pruebas (sin plantillas).
     pub library: Option<Arc<agm_core::library::LibraryStore>>,
-    /// Story 165 (FR-107): colas de prompts por sesión (`queues.json`); `None` = en memoria (pruebas/efímera).
+    /// Las colas de prompts requieren `queues.json`. Sin almacenamiento se conserva el texto en el diálogo.
     pub queues: Option<Arc<agm_core::promptq::QueueStore>>,
     /// Story 162 (FR-110): confianza por sha256 de `.agcia/tasks.toml` (`tasks-trust.json`); `None` = confianza solo en memoria de sesión.
     pub tasks_trust: Option<Arc<agm_core::tasks::TrustStore>>,
@@ -193,6 +191,8 @@ pub struct WorkspaceView {
     panel_checked: HashSet<String>,
     pane_sessions: HashMap<String, String>,
     send_to: Option<queue_glue::SendToSlot>,
+    prompt_drafts: queue_glue::PromptDrafts,
+    queue_destinations: HashMap<String, queue_glue::DeliveryRequest>,
     queue_ed: Option<queue_glue::QueueEdSlot>,
     /// Story 162 (FR-110): tareas por proyecto cacheadas por clave de raíz (`project_key`), confianza de sesión y diálogo de ejecución.
     project_tasks: HashMap<String, tasks_glue::ProjectTasks>,
@@ -261,6 +261,8 @@ pub struct WorkspaceView {
     panel_driver: Option<PanelDriver>,
     panel_rx: Option<std::sync::mpsc::Receiver<Event>>,
     snapshot: Option<Snapshot>,
+    conversation_check_running: bool,
+    conversation_check_pending: bool,
     panel_status: PanelStatus,
     /// Fila del panel seleccionada con el teclado (índice en `panel_view::targets`).
     panel_sel: Option<usize>,
@@ -341,8 +343,8 @@ struct CloseConfirm {
     sessions: usize,
     /// Programas en primer plano (uno por panel que no está en el shell).
     procs: Vec<String>,
-    /// Algún panel de agente está en primer plano: comando para reanudar (`claude --continue`, `agy --continue`, `codex resume --last`, `opencode --continue`).
-    resume_cmd: Option<&'static str>,
+    /// Si se va a cerrar un agente, avisar del turno en curso e indicar dónde elegir conversación.
+    agent_active: bool,
     /// No se pudo comprobar qué corre: se pregunta por precaución.
     unknown: bool,
     dont_ask: bool,
@@ -541,6 +543,8 @@ impl WorkspaceView {
             panel_checked: HashSet::new(),
             pane_sessions: HashMap::new(),
             send_to: None,
+            prompt_drafts: queue_glue::PromptDrafts::default(),
+            queue_destinations: HashMap::new(),
             queue_ed: None,
             project_tasks: HashMap::new(),
             session_trust: agm_core::tasks::TrustBook::default(),
@@ -583,6 +587,8 @@ impl WorkspaceView {
             panel_driver: None,
             panel_rx: None,
             snapshot: None,
+            conversation_check_running: false,
+            conversation_check_pending: false,
             panel_status: PanelStatus {
                 link: Link::Connecting,
                 hooks: HooksState::Unknown,

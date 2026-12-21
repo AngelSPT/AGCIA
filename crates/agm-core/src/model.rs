@@ -1,7 +1,7 @@
 //! Modelo proyecto/pestaña (story 08, architecture §2): sin UI ni procesos. Una pestaña = una carpeta de
 //! proyecto + su sesión tmux `<proyecto>-<n>` (mismo formato que `tmux/agm-session`). Los terminales son
 //! siempre WSL+tmux (S19): una carpeta de Windows `C:\x` se abre con cwd `/mnt/c/x`.
-use crate::layout::Layout;
+use crate::layout::{Layout, PaneKind};
 use crate::state::{Config, LayoutState, State, TabState, WindowState, SCHEMA_VERSION};
 
 /// Nombre de proyecto/sesión por defecto cuando no hay carpeta (cwd vacío = home de WSL): compatible con la story 05/07.
@@ -31,8 +31,8 @@ pub struct Tab {
     pub color: Option<u8>,
     /// Story 136 (FR-97, S314): archivos abiertos de la pestaña (ranuras del visor) y el activo; `None` = solo `file`.
     pub files: Option<crate::openfiles::FilesState>,
-    /// Story 153 (S328): argumentos SOLO del primer arranque del proceso (p. ej. `["--resume", "<id>"]`). No se persiste:
-    /// `TabState` no lo tiene, así que `to_state`/`from_state` lo descartan y tras reiniciar la app manda `--continue`.
+    /// Argumentos de este lanzamiento (p. ej. `["--resume", "<id>"]`). Nunca se persistirá el argv.
+    /// Tras reiniciar se reconstruyen desde el ID y proveedor propios de cada panel.
     pub first_args: Vec<String>,
 }
 
@@ -310,6 +310,18 @@ pub fn pick_free_session(slug: &str, cwd: &str, used: &[&str], live: &[LiveSessi
 }
 
 impl Workspace {
+    /// Tras perder tmux, una pestaña desacoplada aún necesita los nombres de sus paneles.
+    /// Si otro proyecto homónimo los ocupa, el reenganche posterior descartaría su layout.
+    pub fn detached_sessions(&self) -> impl Iterator<Item = &str> {
+        self.detached.iter().flat_map(|t| {
+            std::iter::once(t.session.as_str()).chain(
+                t.layout
+                    .iter()
+                    .flat_map(|l| l.panes.iter().map(|p| p.session.as_str())),
+            )
+        })
+    }
+
     /// Primera sesión `<slug>-<n>` que no esté en una pestaña abierta y que sea reutilizable: o no existe en tmux,
     /// o existe y es de ESTA carpeta (misma `cwd`). Una sesión viva de otra carpeta homónima se salta.
     pub fn pick_session(&self, slug: &str, cwd: &str, live: &[LiveSession]) -> String {
@@ -329,6 +341,7 @@ impl Workspace {
             .tabs
             .iter()
             .map(|t| t.session.as_str())
+            .chain(self.detached_sessions())
             .chain(extra.iter().map(String::as_str))
             .collect();
         pick_free_session(slug, cwd, &used, live)
@@ -572,8 +585,14 @@ fn sanitize_layouts(tabs: &mut [Tab], warns: &mut Vec<String>) {
                 ));
                 p.session = new;
             }
-            if !matches!(p.kind.as_str(), "claude" | "bash") {
-                p.kind = "claude".into();
+            match PaneKind::from_name(&p.kind) {
+                Some(PaneKind::Bash) => p.conversation_id = None,
+                Some(_) => {}
+                None => {
+                    // Compatibilidad con el tipo por defecto de v1. No transferir el ID de otro proveedor.
+                    p.kind = "claude".into();
+                    p.conversation_id = None;
+                }
             }
             local.insert(p.session.clone());
         }
@@ -1294,6 +1313,81 @@ mod tests {
             });
         }
         st
+    }
+
+    #[test]
+    fn una_carpeta_homonima_no_ocupa_paneles_desacoplados_al_perder_tmux() {
+        let mut ws = Workspace::default();
+        let mut layout = lay2("p-0", "p-1");
+        layout.panes[0].conversation_id = Some("id-A".into());
+        let tab = Tab {
+            cwd: "/uno/p".into(),
+            project: "p".into(),
+            session: "p-0".into(),
+            layout: Some(layout),
+            ..Default::default()
+        };
+        ws.remember_detached(&tab);
+        let index = ws.open_folder("/dos/p", "bash", &[]).unwrap();
+        assert_eq!(ws.tabs[index].session, "p-2");
+        assert_eq!(ws.take_detached("/uno/p"), Some(tab));
+    }
+
+    #[test]
+    fn conversaciones_del_mismo_proyecto_sobreviven_reorden_promocion_y_desacople() {
+        for (kind, verb) in [
+            ("claude", "--resume"),
+            ("antigravity", "--resume"),
+            ("codex", "resume"),
+            ("opencode", "--session"),
+        ] {
+            let mut layout = lay2("p-0", "p-1");
+            for (pane, sid) in layout.panes.iter_mut().zip(["id-A", "id-B"]) {
+                pane.kind = kind.into();
+                pane.conversation_id = Some(sid.into());
+            }
+            layout.panes.reverse();
+            let state = st_con(vec![("p", "p-1", Some(layout))]);
+            let json = serde_json::to_vec(&state).unwrap();
+            let (mut ws, warnings) =
+                Workspace::from_state_checked(&serde_json::from_slice(&json).unwrap());
+            assert!(warnings.is_empty());
+            let mut tab = ws.tabs.pop().unwrap();
+            let saved = tab.layout.as_ref().unwrap();
+            for (pane, (session, sid)) in saved.panes.iter().zip([("p-1", "id-B"), ("p-0", "id-A")])
+            {
+                assert_eq!(pane.session, session);
+                assert_eq!(pane.kind, kind);
+                let args = PaneKind::from_name(&pane.kind)
+                    .unwrap()
+                    .resume_args(pane.conversation_id.as_deref().unwrap())
+                    .unwrap();
+                assert_eq!(args, [verb, sid]);
+            }
+            let mut layout = Layout::import(saved).unwrap();
+            assert_eq!(layout.close(0), Some(2));
+            tab.layout = Some(layout.export(vec![saved.panes[0].clone()]));
+            ws.remember_detached(&tab);
+            let mut loaded = Workspace::from_state(&ws.to_state("test"));
+            let back = loaded.take_detached("/p").unwrap();
+            assert_eq!(back, tab);
+            assert_eq!(
+                back.layout.unwrap().panes[0].conversation_id.as_deref(),
+                Some("id-B")
+            );
+        }
+    }
+
+    #[test]
+    fn un_proveedor_desconocido_o_shell_no_transfiere_ids_a_claude() {
+        let mut layout = lay2("p-0", "p-1");
+        layout.panes[0].kind = "desconocido".into();
+        for pane in &mut layout.panes {
+            pane.conversation_id = Some("id-A".into());
+        }
+        let ws = Workspace::from_state(&st_con(vec![("p", "p-0", Some(layout))]));
+        let panes = &ws.tabs[0].layout.as_ref().unwrap().panes;
+        assert!(panes.iter().all(|p| p.conversation_id.is_none()));
     }
 
     #[test]

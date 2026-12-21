@@ -5,7 +5,10 @@
 //! - Atajos dinámicos globales validados por `agm_core::tasks::parse` / `check_dynamic`.
 //! - Diálogo modal de confirmación de confianza por sha256 y elección de panel (nuevo Bash en `work_dir` o existente).
 use super::*;
-use crate::task_run::{PanelOption, TargetChoice, TaskRunEvent, TaskRunModel, TaskRunView};
+use crate::task_run::{
+    PanelOption, TargetChoice, TaskRunEvent, TaskRunModel, TaskRunView, TaskShell,
+};
+use agm_core::layout::PaneId;
 use agm_core::settings::project_key;
 use agm_core::shortcuts::{self, KeyChord};
 use agm_core::tasks::{
@@ -30,6 +33,57 @@ pub(super) struct TaskRunSlot {
     pub(super) session: String,
     _guard: ModalGuard,
     _sub: Subscription,
+}
+
+/// Identidad al abrir el diálogo. Dos pestañas pueden compartir raíz, y una
+/// pestaña cerrada puede reabrirse con el mismo nombre de sesión tmux.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct TaskProject {
+    session: String,
+    primary_view: EntityId,
+    cwd: String,
+    root: Root,
+    sha256: String,
+}
+
+pub(super) struct ProjectTaskRun {
+    project: TaskProject,
+    task: Task,
+    confirm_trust: bool,
+}
+
+impl ProjectTaskRun {
+    fn cwd(&self) -> String {
+        work_dir(&self.project.cwd, &self.task)
+    }
+
+    /// Al elegir «Nuevo terminal» se excluyen también las sesiones desacopladas
+    /// de la misma carpeta, que tmux podría volver a adjuntar.
+    pub(super) fn new_shell_target(
+        &self,
+        slug: &str,
+        used: &[String],
+        live: &[LiveSession],
+    ) -> (String, String) {
+        let reserved: Vec<&str> = used
+            .iter()
+            .chain(live.iter().map(|s| &s.name))
+            .map(String::as_str)
+            .collect();
+        let cwd = self.cwd();
+        (model::pick_free_session(slug, &cwd, &reserved, &[]), cwd)
+    }
+
+    fn dispatch(
+        &self,
+        selected: &TaskShell,
+        verified: bool,
+        project: Option<&TaskProject>,
+        shell: Option<&TaskShell>,
+        write: impl FnOnce(&Task) -> bool,
+    ) -> bool {
+        verified && project == Some(&self.project) && shell == Some(selected) && write(&self.task)
+    }
 }
 
 #[derive(Debug)]
@@ -88,10 +142,9 @@ fn load_tasks_blocking(
     taken: &[KeyChord],
 ) -> LoadResult {
     match root {
-        Root::Local { .. } => {
-            let full = root.join(TASKS_PATH);
-            let p = Path::new(&full);
-            let meta = match std::fs::metadata(p) {
+        Root::Local { path } => {
+            let file = Path::new(path).join(TASKS_PATH);
+            let meta = match std::fs::metadata(&file) {
                 Ok(m) => m,
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => return LoadResult::Missing,
                 Err(e) => {
@@ -110,7 +163,7 @@ fn load_tasks_blocking(
             if prev_mtime.is_some() && mtime == prev_mtime && size == prev_size {
                 return LoadResult::Unchanged;
             }
-            let bytes = match read_capped_file(p, MAX_FILE) {
+            let bytes = match read_capped_file(&file, MAX_FILE) {
                 Ok(b) => b,
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => return LoadResult::Missing,
                 Err(e) => {
@@ -165,16 +218,17 @@ fn load_suggestions_blocking(root: &Root, pool: Option<&HelperPool>) -> Vec<Sugg
     let (has_pnpm, has_yarn);
     let (mut pkg, mut mk, mut cargo) = (None, None, None);
     match root {
-        Root::Local { .. } => {
-            has_pnpm = Path::new(&root.join("pnpm-lock.yaml")).exists();
-            has_yarn = Path::new(&root.join("yarn.lock")).exists();
-            pkg = read_capped_file(Path::new(&root.join("package.json")), MAX_SOURCE)
+        Root::Local { path } => {
+            let dir = Path::new(path);
+            has_pnpm = dir.join("pnpm-lock.yaml").exists();
+            has_yarn = dir.join("yarn.lock").exists();
+            pkg = read_capped_file(&dir.join("package.json"), MAX_SOURCE)
                 .ok()
                 .and_then(|b| read_utf8_capped(b, MAX_SOURCE));
-            mk = read_capped_file(Path::new(&root.join("Makefile")), MAX_SOURCE)
+            mk = read_capped_file(&dir.join("Makefile"), MAX_SOURCE)
                 .ok()
                 .and_then(|b| read_utf8_capped(b, MAX_SOURCE));
-            cargo = read_capped_file(Path::new(&root.join("Cargo.toml")), MAX_SOURCE)
+            cargo = read_capped_file(&dir.join("Cargo.toml"), MAX_SOURCE)
                 .ok()
                 .and_then(|b| read_utf8_capped(b, MAX_SOURCE));
         }
@@ -660,9 +714,11 @@ impl WorkspaceView {
                         .map(|()| {
                             let parsed = parse(&bytes, &taken);
                             let mtime = match &root {
-                                Root::Local { .. } => std::fs::metadata(root.join(TASKS_PATH))
-                                    .ok()
-                                    .and_then(|m| m.modified().ok()),
+                                Root::Local { path } => {
+                                    std::fs::metadata(Path::new(path).join(TASKS_PATH))
+                                        .ok()
+                                        .and_then(|m| m.modified().ok())
+                                }
                                 Root::Wsl { .. } => None,
                             };
                             (parsed, mtime, Some(bytes.len() as u64))
@@ -742,22 +798,55 @@ impl WorkspaceView {
         }
     }
 
+    fn task_project(&self) -> Option<TaskProject> {
+        if self.special() {
+            return None;
+        }
+        let tab = self.ws.tabs.get(self.ws.active)?;
+        let root = self.active_root()?;
+        let pt = self.project_tasks.get(&Self::root_key(&root))?;
+        let primary = self
+            .views
+            .get(self.ws.active)?
+            .panes
+            .values()
+            .find(|p| p.session == tab.session)?;
+        Some(TaskProject {
+            session: tab.session.clone(),
+            primary_view: primary.view.entity_id(),
+            cwd: tab.cwd.clone(),
+            root,
+            sha256: pt.parsed.sha256.clone(),
+        })
+    }
+
+    fn task_shell(&self, id: PaneId, cx: &App) -> Option<TaskShell> {
+        let pane = self.views.get(self.ws.active)?.panes.get(&id)?;
+        let term = pane.view.read(cx);
+        TaskShell::candidate(
+            id,
+            &pane.session,
+            pane.view.entity_id(),
+            term.launch_nonce(),
+            pane.kind,
+            term.ready_for_dispatch(),
+        )
+    }
+
     /// Abre el diálogo de confirmación de confianza / selección de panel para la tarea `idx` del proyecto activo.
     pub(super) fn trigger_task(&mut self, idx: usize, window: &Window, cx: &mut Context<Self>) {
-        if self.special() || self.confirm.is_some() {
+        if self.confirm.is_some() {
             return;
         }
-        let Some(tab) = self.ws.tabs.get(self.ws.active).cloned() else {
+        let Some(project) = self.task_project() else {
             return;
         };
-        let Some(root) = self.active_root() else {
-            return;
-        };
-        let key = Self::root_key(&root);
-        let Some(pt) = self.project_tasks.get(&key).cloned() else {
-            return;
-        };
-        let Some(task) = pt.parsed.tasks.get(idx).cloned() else {
+        let Some(task) = self
+            .project_tasks
+            .get(&Self::root_key(&project.root))
+            .and_then(|pt| pt.parsed.tasks.get(idx))
+            .cloned()
+        else {
             (self.cfg.log)(format!("tareas: índice {idx} no existe; ignorado"));
             return;
         };
@@ -767,31 +856,22 @@ impl WorkspaceView {
         self.help_menu = None;
         self.prev_focus = self.focus_kind(window, cx);
 
-        let sha256 = pt.parsed.sha256.clone();
-        let project_path = root.path().to_string();
-        let trusted = self.is_task_trusted(&project_path, &sha256, &task.name);
+        let trusted = self.is_task_trusted(project.root.path(), &project.sha256, &task.name);
         let read_only_trust = self
             .cfg
             .tasks_trust
             .as_ref()
             .is_some_and(|ts| ts.read_only());
 
-        let options: Vec<PanelOption> = self
-            .views
-            .get(self.ws.active)
-            .map(|tp| {
-                crate::term_list::rows(tp)
-                    .into_iter()
-                    .filter_map(|r| {
-                        tp.panes.get(&r.id).map(|p| PanelOption {
-                            id: r.id,
-                            label: r.label,
-                            alive: p.view.read(cx).session_alive(),
-                        })
-                    })
-                    .collect()
+        let options = crate::term_list::rows(&self.views[self.ws.active])
+            .into_iter()
+            .filter_map(|r| {
+                Some(PanelOption {
+                    shell: self.task_shell(r.id, cx)?,
+                    label: r.label,
+                })
             })
-            .unwrap_or_default();
+            .collect();
 
         let dir_label = match &task.dir {
             Some(d) => format!("Raíz / {d}"),
@@ -800,7 +880,7 @@ impl WorkspaceView {
         let model = TaskRunModel::new(task, dir_label, trusted, read_only_trust, options);
         let view = cx.new(|_| TaskRunView::new(model));
         let _guard = self.gate.block();
-        let tab_session = tab.session.clone();
+        let session = project.session.clone();
         let _sub = cx.subscribe_in(
             &view,
             window,
@@ -818,16 +898,17 @@ impl WorkspaceView {
                         target,
                         confirm_trust,
                     } => {
-                        this.run_task_target(
-                            &tab_session,
-                            &project_path,
-                            &sha256,
-                            task.clone(),
-                            *target,
-                            *confirm_trust,
-                            window,
-                            cx,
-                        );
+                        let run = ProjectTaskRun {
+                            project: project.clone(),
+                            task: task.clone(),
+                            confirm_trust: *confirm_trust,
+                        };
+                        match target {
+                            TargetChoice::Pane(shell) => {
+                                this.verify_task_shell(run, shell.clone(), cx)
+                            }
+                            TargetChoice::NewPanel => this.new_task_shell(run, window, cx),
+                        }
                     }
                 }
                 cx.notify();
@@ -835,7 +916,7 @@ impl WorkspaceView {
         );
         self.task_run = Some(TaskRunSlot {
             view,
-            session: tab.session,
+            session,
             _guard,
             _sub,
         });
@@ -843,123 +924,117 @@ impl WorkspaceView {
         cx.notify();
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn run_task_target(
-        &mut self,
-        tab_session: &str,
-        project_path: &str,
-        sha256: &str,
-        task: Task,
-        target: TargetChoice,
-        confirm_trust: bool,
-        window: &mut Window,
+    pub(super) fn task_blocked(&mut self, cx: &mut Context<Self>) {
+        self.notice = Some(
+            "Tarea detenida. No se pudo verificar un shell libre en la carpeta indicada. Puedes elegir «Nuevo terminal (shell)».".into(),
+        );
+        cx.notify();
+    }
+
+    pub(super) fn task_project_current(&self, run: &ProjectTaskRun) -> bool {
+        self.task_project().as_ref() == Some(&run.project)
+    }
+
+    /// Solo abre un terminal si el usuario eligió esa fila y la pestaña sigue siendo la misma.
+    fn new_task_shell(&mut self, run: ProjectTaskRun, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.task_project_current(&run) || self.cfg.panel.is_none() {
+            return self.task_blocked(cx);
+        }
+        let pool = self.cfg.tree.as_ref().map(|tc| tc.pool.clone());
+        cx.spawn_in(window, async move |this, cx| {
+            let (run, check) = cx
+                .background_executor()
+                .spawn(async move {
+                    let check =
+                        dir_exists_blocking(Some(&run.project.root), pool.as_deref(), &run.task);
+                    (run, check)
+                })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                if let Err(e) = check {
+                    this.notice = Some(e);
+                    cx.notify();
+                } else if !this.task_project_current(&run) {
+                    this.task_blocked(cx);
+                } else {
+                    this.add_pane_full(None, PaneKind::Bash, None, Some(run), window, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// El primer contenido puede ser un aviso de arranque o un fallo. Comprueba el
+    /// proceso antes de enviar, una sola vez y únicamente para esta vista recién creada.
+    pub(super) fn task_on_shell_start(
+        run: ProjectTaskRun,
+        id: PaneId,
+        session: String,
+        view: &Entity<TermView>,
         cx: &mut Context<Self>,
     ) {
-        let Some(tab_idx) = self.ws.tabs.iter().position(|t| t.session == tab_session) else {
-            return;
+        let target = TaskShell {
+            id,
+            session,
+            view: view.entity_id(),
+            nonce: view.read(cx).launch_nonce().to_owned(),
         };
-        match target {
-            TargetChoice::Pane(pane_id) => {
-                let pane_view = self
-                    .views
-                    .get(tab_idx)
-                    .and_then(|tp| tp.panes.get(&pane_id))
-                    .map(|p| p.view.clone());
-                let Some(pv) = pane_view else {
-                    self.notice =
-                        Some("El panel elegido ya no existe: no se ejecutó la tarea".into());
-                    cx.notify();
-                    return;
-                };
-                if !pv.read(cx).session_alive() {
-                    self.notice = Some(
-                        "No hay sesión viva en el panel elegido: no se ejecutó la tarea".into(),
-                    );
-                    cx.notify();
-                    return;
-                }
-                if confirm_trust {
-                    self.record_task_trust(project_path, sha256, &task.name);
-                }
-                if self.ws.active != tab_idx {
-                    self.activate(tab_idx, cx);
-                }
-                self.focus_pane(pane_id, cx);
-                let ok = pv.update(cx, |v, cx| v.run_task(&task, cx));
-                if !ok {
-                    self.notice = Some(
-                        "No hay sesión viva en el panel elegido: no se ejecutó la tarea".into(),
-                    );
-                }
-                cx.notify();
-            }
-            TargetChoice::NewPanel => {
-                if confirm_trust {
-                    self.record_task_trust(project_path, sha256, &task.name);
-                }
-                let root = self
-                    .cfg
-                    .tree
-                    .as_ref()
-                    .and_then(|tc| (tc.root_for)(&self.ws.tabs[tab_idx]));
-                let pool = self.cfg.tree.as_ref().map(|tc| tc.pool.clone());
-                let cwd = work_dir(&self.ws.tabs[tab_idx].cwd, &task);
-                if task.dir.is_some() {
-                    let task_clone = task.clone();
-                    let tab_sess = tab_session.to_string();
-                    cx.spawn_in(window, async move |this, cx| {
-                        let check = cx
-                            .background_executor()
-                            .spawn(async move {
-                                dir_exists_blocking(root.as_ref(), pool.as_deref(), &task_clone)
-                            })
-                            .await;
-                        let _ = this.update_in(cx, |this, window, cx| match check {
-                            Ok(()) => {
-                                if this.ws.tabs.get(this.ws.active).map(|t| t.session.as_str())
-                                    != Some(tab_sess.as_str())
-                                {
-                                    if let Some(i) =
-                                        this.ws.tabs.iter().position(|t| t.session == tab_sess)
-                                    {
-                                        this.activate(i, cx);
-                                    } else {
-                                        return;
-                                    }
-                                }
-                                this.add_pane_full(
-                                    None,
-                                    PaneKind::Bash,
-                                    Vec::new(),
-                                    Some(cwd),
-                                    Some(task),
-                                    window,
-                                    cx,
-                                );
-                            }
-                            Err(e) => {
-                                this.notice = Some(e);
-                                cx.notify();
-                            }
-                        });
-                    })
-                    .detach();
-                } else {
-                    if self.ws.active != tab_idx {
-                        self.activate(tab_idx, cx);
-                    }
-                    self.add_pane_full(
-                        None,
-                        PaneKind::Bash,
-                        Vec::new(),
-                        Some(cwd),
-                        Some(task),
-                        window,
-                        cx,
-                    );
+        let mut pending = Some((run, target));
+        cx.subscribe(view, move |this, _, event: &TermEvent, cx| {
+            if matches!(event, TermEvent::StartDone) {
+                if let Some((run, target)) = pending.take() {
+                    this.verify_task_shell(run, target, cx);
                 }
             }
+        })
+        .detach();
+    }
+
+    fn verify_task_shell(&mut self, run: ProjectTaskRun, shell: TaskShell, cx: &mut Context<Self>) {
+        let Some(pc) = self.cfg.panel.as_ref() else {
+            return self.task_blocked(cx);
+        };
+        if !self.task_project_current(&run)
+            || self.task_shell(shell.id, cx).as_ref() != Some(&shell)
+        {
+            return self.task_blocked(cx);
         }
+        let (distro, socket) = (pc.distro.clone(), pc.socket.clone());
+        let session = shell.session.clone();
+        let cwd = run.cwd();
+        cx.spawn(async move |this, cx| {
+            let verified = cx
+                .background_executor()
+                .spawn(async move { sessions::verified_shell(&distro, &socket, &session, &cwd) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                let project = this.task_project();
+                let current = this.task_shell(shell.id, cx);
+                let sent = run.dispatch(
+                    &shell,
+                    verified,
+                    project.as_ref(),
+                    current.as_ref(),
+                    |task| {
+                        let pane = &this.views[this.ws.active].panes[&shell.id];
+                        pane.view.update(cx, |v, _| v.run_verified_task(task))
+                    },
+                );
+                if !sent {
+                    return this.task_blocked(cx);
+                }
+                if run.confirm_trust {
+                    this.record_task_trust(
+                        run.project.root.path(),
+                        &run.project.sha256,
+                        &run.task.name,
+                    );
+                }
+                this.focus_pane(shell.id, cx);
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub(super) fn task_run_key(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) -> bool {
@@ -978,10 +1053,123 @@ impl WorkspaceView {
 mod tests {
     use super::{
         dir_exists_blocking, is_tasks_file_path, load_suggestions_blocking, load_tasks_blocking,
-        save_tasks_blocking, LoadResult,
+        save_tasks_blocking, LiveSession, LoadResult, ProjectTaskRun, TaskProject, TaskShell,
     };
     use agm_core::tasks::parse;
     use agm_core::tree::Root;
+
+    fn web_run() -> ProjectTaskRun {
+        let parsed = parse(
+            b"[[task]]\nname='web'\ncommand='pnpm dev'\ndir='apps/web'\n",
+            &[],
+        );
+        ProjectTaskRun {
+            project: TaskProject {
+                session: "p-0".into(),
+                primary_view: 1.into(),
+                cwd: "/mnt/c/p".into(),
+                root: Root::Local {
+                    path: r"C:\p".into(),
+                },
+                sha256: parsed.sha256,
+            },
+            task: parsed.tasks[0].clone(),
+            confirm_trust: true,
+        }
+    }
+
+    #[test]
+    fn tarea_solo_escribe_en_el_mismo_shell_verificado() {
+        let run = web_run();
+        let project = &run.project;
+        let shell = TaskShell {
+            id: 2,
+            session: "p-2".into(),
+            view: 12.into(),
+            nonce: "inicio".into(),
+        };
+        let mut bytes = Vec::new();
+        let mut dispatch = |verified, p: Option<&TaskProject>, s: Option<&TaskShell>| {
+            run.dispatch(&shell, verified, p, s, |task| {
+                bytes.extend(agm_core::tasks::run_bytes(task, false));
+                true
+            })
+        };
+        // Programa en primer plano, cwd de tmux incorrecto o proceso ya terminado.
+        assert!(!dispatch(false, Some(project), Some(&shell)));
+        assert!(!dispatch(true, None, Some(&shell)));
+        assert!(!dispatch(true, Some(project), None));
+        for changed in [
+            TaskProject {
+                session: "p-3".into(),
+                ..project.clone()
+            },
+            TaskProject {
+                primary_view: 31.into(),
+                ..project.clone()
+            },
+            TaskProject {
+                cwd: "/mnt/c/q".into(),
+                ..project.clone()
+            },
+            TaskProject {
+                sha256: "otro".into(),
+                ..project.clone()
+            },
+        ] {
+            assert!(!dispatch(true, Some(&changed), Some(&shell)));
+        }
+        for changed in [
+            TaskShell {
+                id: 3,
+                ..shell.clone()
+            },
+            TaskShell {
+                session: "p-3".into(),
+                ..shell.clone()
+            },
+            TaskShell {
+                view: 13.into(),
+                ..shell.clone()
+            },
+            TaskShell {
+                nonce: "respawn".into(),
+                ..shell.clone()
+            },
+        ] {
+            assert!(!dispatch(true, Some(project), Some(&changed)));
+        }
+        assert!(bytes.is_empty());
+        // La PTY también puede rechazar el envío al final. No autoriza registrar confianza.
+        assert!(!run.dispatch(&shell, true, Some(project), Some(&shell), |_| false));
+        assert!(
+            run.dispatch(&shell, true, Some(project), Some(&shell), |task| {
+                bytes.extend(agm_core::tasks::run_bytes(task, false));
+                true
+            })
+        );
+        assert_eq!(bytes, b"pnpm dev\r");
+    }
+
+    #[test]
+    fn shell_nuevo_y_existente_usan_el_cwd_wsl_de_la_tarea() {
+        let mut run = web_run();
+        assert_eq!(run.cwd(), "/mnt/c/p/apps/web");
+        let detached = LiveSession {
+            name: "p-1".into(),
+            cwd: run.cwd(),
+        };
+        assert_eq!(
+            run.new_shell_target("p", &["p-0".into()], &[detached]),
+            ("p-2".into(), "/mnt/c/p/apps/web".into())
+        );
+        run.task.dir = None;
+        assert_eq!(run.cwd(), "/mnt/c/p");
+        assert_eq!(
+            run.new_shell_target("p", &["p-0".into()], &[]),
+            ("p-1".into(), "/mnt/c/p".into())
+        );
+    }
 
     fn tmp(tag: &str) -> std::path::PathBuf {
         let d = std::env::temp_dir().join(format!(

@@ -118,6 +118,14 @@ pub fn check_layout(
     Ok(out)
 }
 
+/// Una plantilla crea procesos nuevos, incluso si se aplica en el proyecto de origen.
+fn template_layout(mut layout: LayoutState) -> LayoutState {
+    for pane in &mut layout.panes {
+        pane.conversation_id = None;
+    }
+    layout
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Library {
     pub prompts: Vec<PromptTpl>,
@@ -187,6 +195,7 @@ impl Library {
                 .and_then(|mut t| {
                     t.project = scope(t.project.as_deref());
                     t.cmds = check_layout(&t.layout, &t.cmds).ok()?;
+                    t.layout = template_layout(t.layout);
                     valid_name(&t.name).then_some(t)
                 });
             match ok {
@@ -346,7 +355,7 @@ impl Library {
         self.layouts.push(LayoutTpl {
             name: name.into(),
             project: scope(project),
-            layout,
+            layout: template_layout(layout),
             cmds,
         });
         Ok(())
@@ -791,6 +800,20 @@ mod tests {
         assert!(l.delete_prompt("rev", Some("/home/a/p")));
         assert!(!l.delete_prompt("rev", Some("/home/a/p")));
         assert!(l.prompt("rev", None).is_some());
+    }
+
+    #[test]
+    fn plantilla_no_guarda_ni_hereda_la_conversacion() {
+        let (mut layout, cmds) = tres();
+        layout.panes[1].conversation_id = Some("ses-A".into());
+        let mut lib = Library::default();
+        lib.add_layout("dev", None, layout.clone(), &cmds).unwrap();
+        assert!(lib.layouts[0].layout.panes[1].conversation_id.is_none());
+        lib.layouts[0].layout = layout;
+        let Parsed::Ok(back, 0) = Library::parse(&lib.to_json()) else {
+            panic!()
+        };
+        assert!(back.layouts[0].layout.panes[1].conversation_id.is_none());
     }
 
     #[test]

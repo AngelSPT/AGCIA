@@ -77,15 +77,56 @@ impl TermView {
         true
     }
 
-    /// Story 165 (FR-107): escribe un prompt ya preparado por `agm_core::promptq::send_bytes` (bracketed si procede + `\r`)
-    /// en la PTY del panel. `false` si la sesión ya no está viva o el panel murió en tmux.
-    pub fn send_prompt_bytes(&mut self, bytes: &[u8]) -> bool {
-        if !self.session_alive() || self.dead_in_tmux() || bytes.is_empty() {
+    /// `false` garantiza que no se encoló nada. Tras un `true`, la escritura se resuelve por el recibo.
+    pub fn send_prompt_bytes(&mut self, bytes: &[u8], ack: Box<dyn FnOnce(bool) + Send>) -> bool {
+        self.write_verified(bytes, Some(ack))
+    }
+
+    /// Un respawn de tmux conserva la vista pero cambia la marca del lanzamiento.
+    pub(crate) fn launch_nonce(&self) -> &str {
+        &self.nonce
+    }
+
+    /// El modo copia puede retener la entrada hasta que cambie el proceso o el directorio.
+    pub(crate) fn ready_for_dispatch(&self) -> bool {
+        self.tmux.is_some()
+            && self.session_alive() // incluye !dead_in_tmux()
+            && !self.recovering
+            && !self.copy_mode
+            && !self.leaving_copy.get()
+            && self.held.borrow().is_empty()
+            && !self.bar.borrow().holding(Instant::now())
+    }
+
+    /// FR-117. Encola todo o nada en la propia sesión, sin reintentos en segundo plano.
+    fn write_verified(&mut self, bytes: &[u8], ack: Option<Box<dyn FnOnce(bool) + Send>>) -> bool {
+        if bytes.is_empty()
+            || !self.ready_for_dispatch()
+            // ConPTY conoce la salida del cliente antes de que la UI procese Event::Exit.
+            || self.with_session(|s| {
+                s.pty.exit_code().is_none()
+                    && match ack {
+                        Some(ack) => s.try_write_prompt(bytes, ack),
+                        None => s.try_write_paste(bytes),
+                    }
+            }) != Some(true)
+        {
             return false;
+        }
+        if let Some(tx) = &self.input_tx {
+            let _ = tx.unbounded_send(super::Msg::Input);
         }
         self.clear_selection();
         self.scroll_bottom();
-        self.write_paste(bytes);
+        true
+    }
+
+    pub(crate) fn run_verified_task(&mut self, task: &agm_core::tasks::Task) -> bool {
+        let bytes = agm_core::tasks::run_bytes(task, self.bracketed_paste());
+        if !self.write_verified(&bytes, None) {
+            return false;
+        }
+        self.log(format!("tarea: ejecutada ({} bytes)", bytes.len()));
         true
     }
 
@@ -120,6 +161,10 @@ impl TermView {
     pub(super) fn note(&mut self, tag: &str, msg: impl Into<String>, cx: &mut Context<Self>) {
         let msg = msg.into();
         self.log(format!("{tag}: {msg}"));
+        self.show_note(msg, cx);
+    }
+
+    fn show_note(&mut self, msg: String, cx: &mut Context<Self>) {
         self.paste_note = Some(msg);
         self.paste_note_seq += 1;
         let seq = self.paste_note_seq;

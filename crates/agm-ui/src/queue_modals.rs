@@ -7,6 +7,7 @@
 //!
 //! Ambos usan `LineEdit` + `EntityInputHandler` propio (`window.handle_input`), por lo que reciben texto (tildes,
 //! teclas muertas, AltGr, IME) incluso abiertos desde la pestaña «Panel» donde no hay `TermView` pintado.
+use crate::action_icon::{button, button_if, Icon};
 use crate::theme::{self as th, ActiveTheme};
 use crate::tree_view::name_input::LineEdit;
 use agm_core::claude::AgentId;
@@ -19,19 +20,16 @@ use agm_theme::Theme;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use std::cell::Cell;
-use std::collections::HashSet;
 use std::ops::Range;
 use std::rc::Rc;
+
+mod recovery;
+use recovery::{review_prompt, reviewable, Recovery};
 
 const PREVIEW_LINES: usize = 6;
 const PREVIEW_COLS: usize = 80;
 
-/// ¿Están los hooks operativos para despachar la cola? (AC5: sin hooks instalados o sin receptor activo, deshabilitada.)
-pub fn hooks_ok_from_status(st: &PanelStatus) -> bool {
-    st.hooks == HooksState::Installed && matches!(st.link, Link::Up { hooks: true, .. })
-}
-
-/// Mensaje explicativo cuando la cola está deshabilitada por el estado de hooks/enlace.
+/// Motivo general cuando ninguna sesión puede recibir confirmaciones.
 pub fn hooks_disabled_reason(st: &PanelStatus) -> Option<&'static str> {
     Some(match (&st.hooks, &st.link) {
         (HooksState::Installed, Link::Up { hooks: true, .. }) => return None,
@@ -57,14 +55,54 @@ pub fn hooks_disabled_reason(st: &PanelStatus) -> Option<&'static str> {
     })
 }
 
-/// Datos de una sesión candidata en el modal «Enviar a…».
+/// Un proveedor configurado puede convivir con otros que requieren instalación o actualización.
+pub(crate) fn queue_warning(
+    status: &PanelStatus,
+    agents: impl IntoIterator<Item = AgentId>,
+) -> Option<String> {
+    if let Some(reason) = hooks_disabled_reason(status) {
+        return Some(reason.to_owned());
+    }
+    let mut affected = Vec::new();
+    for agent in agents {
+        if !status.hooks_available(agent) && !affected.contains(&agent.label()) {
+            affected.push(agent.label());
+        }
+    }
+    (!affected.is_empty()).then(|| {
+        format!(
+        "Cola deshabilitada para {}. Revisa los hooks y las funciones del helper en Diagnóstico.",
+        affected.join(", ")
+    )
+    })
+}
+
+/// Identidad seleccionada. Una actualización del panel nunca sustituye la conversación marcada.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SendTarget {
+pub struct PromptDestination {
     pub session_id: String,
     pub project_id: String,
+    pub agent: AgentId,
+    pub cwd: String,
+    pub pid: Option<u32>,
+}
+
+/// Vínculo presentado al usuario. Incluye la instancia de la vista por si se reutiliza el nombre tmux.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VerifiedTarget {
+    pub dest: PromptDestination,
+    pub pid: u32,
+    pub pane_session: String,
+    pub pane_id: agm_core::layout::PaneId,
+    pub view_id: u64,
+    pub launch_nonce: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SendTarget {
+    pub dest: PromptDestination,
     pub project_name: String,
     pub session_name: String,
-    pub agent: AgentId,
     pub state: SessionState,
     pub has_pending: bool,
     pub queue_len: usize,
@@ -74,7 +112,12 @@ pub struct SendTarget {
 
 impl SendTarget {
     pub fn as_status(&self) -> SessionStatus<'_> {
-        SessionStatus::new(&self.session_id, self.state, self.has_pending)
+        SessionStatus::new(
+            &self.dest.session_id,
+            self.dest.agent,
+            self.state,
+            self.has_pending,
+        )
     }
 
     pub fn display_title(&self) -> String {
@@ -91,13 +134,27 @@ pub struct PlanSummary {
     pub deliverable_count: usize,
 }
 
-pub fn build_plan_summary(plan: &SendPlan, targets: &[SendTarget]) -> PlanSummary {
+pub fn build_plan_summary(
+    plan: &SendPlan,
+    targets: &[SendTarget],
+    verified: &[VerifiedTarget],
+) -> PlanSummary {
     let label_of = |sid: &str| -> String {
-        targets
+        let title = targets
             .iter()
-            .find(|t| t.session_id == sid)
+            .find(|t| t.dest.session_id == sid)
             .map(SendTarget::display_title)
-            .unwrap_or_else(|| sid.chars().take(8).collect())
+            .unwrap_or_else(|| sid.to_string());
+        match verified.iter().find(|v| v.dest.session_id == sid) {
+            Some(v) => format!(
+                "{title} · {} · {sid} · panel {} · PID {} · {}",
+                v.dest.agent.label(),
+                v.pane_session,
+                v.pid,
+                v.dest.cwd
+            ),
+            None => title,
+        }
     };
     let now_names: Vec<String> = plan.now.iter().map(|s| label_of(s)).collect();
     let queued_names: Vec<String> = plan.queued.iter().map(|s| label_of(s)).collect();
@@ -283,7 +340,6 @@ fn render_input_box<V: 'static + EntityInputHandler + Render>(
     let bb = bounds.clone();
     th::text(div(), t.text.base)
         .id(id)
-        .track_focus(focus)
         .relative()
         .w_full()
         .min_h(px(t.heights.palette_field))
@@ -405,22 +461,33 @@ fn state_badge(t: &Theme, st: SessionState) -> Div {
 pub enum SendToEvent {
     Close,
     InstallHooks,
-    Send { text: String, selected: Vec<String> },
+    Review(Vec<PromptDestination>),
+    Resolve(String, u64, bool),
+    Reassign(String, Box<VerifiedTarget>),
+    Send {
+        text: String,
+        selected: Vec<VerifiedTarget>,
+        plan: SendPlan,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum SendStep {
     Compose,
-    Confirm(SendPlan),
+    Recover(Recovery),
+    Reviewing(SendPlan),
+    Confirm(SendPlan, Vec<VerifiedTarget>),
 }
 
 pub struct SendToView {
     targets: Vec<SendTarget>,
     book: QueueBook,
-    hooks_ok: bool,
+    hooks_status: PanelStatus,
     hooks_msg: Option<String>,
+    storage_notice: Option<&'static str>,
     can_install_hooks: bool,
     step: SendStep,
+    recovery_index: usize,
     ed: LineEdit,
     preedit: String,
     focus: FocusHandle,
@@ -439,16 +506,20 @@ impl SendToView {
         book: QueueBook,
         status: &PanelStatus,
         can_install_hooks: bool,
+        draft: &str,
+        storage_notice: Option<&'static str>,
         cx: &mut Context<Self>,
     ) -> Self {
         SendToView {
+            hooks_msg: queue_warning(status, targets.iter().map(|t| t.dest.agent)),
+            hooks_status: status.clone(),
             targets,
             book,
-            hooks_ok: hooks_ok_from_status(status),
-            hooks_msg: hooks_disabled_reason(status).map(str::to_string),
+            storage_notice,
             can_install_hooks,
             step: SendStep::Compose,
-            ed: LineEdit::default(),
+            recovery_index: 0,
+            ed: LineEdit::new(draft, draft.len()..draft.len()),
             preedit: String::new(),
             focus: cx.focus_handle(),
             bounds: Rc::new(Cell::new(Bounds::default())),
@@ -467,34 +538,85 @@ impl SendToView {
         status: &PanelStatus,
         cx: &mut Context<Self>,
     ) {
-        let checked: HashSet<String> = self
-            .targets
-            .iter()
-            .filter(|t| t.checked)
-            .map(|t| t.session_id.clone())
-            .collect();
+        let checked = self.checked_count();
         self.targets = targets
             .into_iter()
             .map(|mut t| {
-                t.checked = checked.contains(&t.session_id);
+                t.checked = self
+                    .targets
+                    .iter()
+                    .any(|old| old.checked && old.dest == t.dest);
                 t
             })
             .collect();
         self.book = book;
-        self.hooks_ok = hooks_ok_from_status(status);
-        self.hooks_msg = hooks_disabled_reason(status).map(str::to_string);
-        if matches!(self.step, SendStep::Confirm(_)) {
-            let plan = self.build_plan();
-            self.step = SendStep::Confirm(plan);
+        let lost_hooks = self.targets.iter().any(|t| {
+            t.checked
+                && self.hooks_status.hooks_available(t.dest.agent)
+                && !status.hooks_available(t.dest.agent)
+        });
+        self.hooks_status = status.clone();
+        self.hooks_msg = queue_warning(status, self.targets.iter().map(|t| t.dest.agent));
+        let changed = match &self.step {
+            SendStep::Compose => false,
+            SendStep::Recover(_) => {
+                self.sync_recovery(cx);
+                return;
+            }
+            SendStep::Reviewing(plan) | SendStep::Confirm(plan, _) => {
+                lost_hooks || *plan != self.build_plan()
+            }
+        };
+        if changed || self.checked_count() != checked {
+            self.review_failed(
+                "Cambió el destino o su estado. Revisa la selección antes de enviar.",
+                cx,
+            );
         }
         cx.notify();
+    }
+
+    fn review_failed(&mut self, why: &str, cx: &mut Context<Self>) {
+        self.step = SendStep::Compose;
+        self.error = Some(why.to_string());
+        self.want_focus = true;
+        cx.notify();
+    }
+
+    pub fn reviewed(
+        &mut self,
+        result: Result<Vec<VerifiedTarget>, String>,
+        cx: &mut Context<Self>,
+    ) {
+        if matches!(self.step, SendStep::Recover(_)) {
+            self.reviewed_destination(result, cx);
+            return;
+        }
+        let SendStep::Reviewing(plan) = &self.step else {
+            return;
+        };
+        match result {
+            Err(why) => self.review_failed(&why, cx),
+            Ok(verified) => {
+                if verified.len() != plan.now.len() + plan.queued.len()
+                    || verified
+                        .iter()
+                        .any(|v| !self.targets.iter().any(|t| t.checked && t.dest == v.dest))
+                {
+                    self.review_failed("Cambió la selección. Vuelve a revisar el envío.", cx);
+                    return;
+                }
+                self.step = SendStep::Confirm(plan.clone(), verified);
+                cx.notify();
+            }
+        }
     }
 
     pub fn selected_ids(&self) -> Vec<String> {
         self.targets
             .iter()
             .filter(|t| t.checked)
-            .map(|t| t.session_id.clone())
+            .map(|t| t.dest.session_id.clone())
             .collect()
     }
 
@@ -530,10 +652,13 @@ impl SendToView {
         let sel: Vec<String> = self.selected_ids();
         let sel_ref: Vec<&str> = sel.iter().map(String::as_str).collect();
         let statuses = self.targets.iter().map(SendTarget::as_status);
-        self.book.plan_send(&sel_ref, statuses, self.hooks_ok)
+        self.book.plan_send(&sel_ref, statuses, &self.hooks_status)
     }
 
     fn proceed(&mut self, cx: &mut Context<Self>) {
+        if self.storage_notice.is_some() {
+            return;
+        }
         if self.checked_count() == 0 {
             self.error = Some("Marca al menos una sesión.".into());
             cx.notify();
@@ -543,7 +668,22 @@ impl SendToView {
             Ok(_) => {
                 self.error = None;
                 let plan = self.build_plan();
-                self.step = SendStep::Confirm(plan);
+                let selected = self
+                    .targets
+                    .iter()
+                    .filter(|t| {
+                        t.checked
+                            && (plan.now.contains(&t.dest.session_id)
+                                || plan.queued.contains(&t.dest.session_id))
+                    })
+                    .map(|t| t.dest.clone())
+                    .collect::<Vec<_>>();
+                if selected.is_empty() {
+                    self.step = SendStep::Confirm(plan, vec![]);
+                } else {
+                    self.step = SendStep::Reviewing(plan);
+                    cx.emit(SendToEvent::Review(selected));
+                }
                 cx.notify();
             }
             Err(e) => {
@@ -565,8 +705,18 @@ impl SendToView {
             cx.notify();
             return;
         };
-        let selected = self.selected_ids();
-        cx.emit(SendToEvent::Send { text, selected });
+        let SendStep::Confirm(expected, selected) = &self.step else {
+            return;
+        };
+        if *expected != plan {
+            self.review_failed("Cambió el plan de envío. Vuelve a revisarlo.", cx);
+            return;
+        }
+        cx.emit(SendToEvent::Send {
+            text,
+            selected: selected.clone(),
+            plan,
+        });
     }
 
     /// Teclas con el diálogo abierto. `false` si es tecla de texto que debe generar WM_CHAR.
@@ -574,7 +724,19 @@ impl SendToView {
         let ks = &ev.keystroke;
         let m = &ks.modifiers;
         match &self.step {
-            SendStep::Confirm(plan) => {
+            SendStep::Recover(_) => {
+                self.recovery_key(ks, cx);
+                true
+            }
+            SendStep::Reviewing(_) => {
+                if ks.key == "escape" {
+                    self.step = SendStep::Compose;
+                    self.want_focus = true;
+                    cx.notify();
+                }
+                true
+            }
+            SendStep::Confirm(plan, _) => {
                 let can_send = !plan.now.is_empty() || !plan.queued.is_empty();
                 match ks.key.as_str() {
                     "escape" => {
@@ -590,6 +752,10 @@ impl SendToView {
             SendStep::Compose => match ks.key.as_str() {
                 "escape" => {
                     cx.emit(SendToEvent::Close);
+                    true
+                }
+                "o" if m.control && !m.alt && !m.platform => {
+                    self.open_recovery(Recovery::List, cx);
                     true
                 }
                 "q" if m.control && m.shift && !m.alt && !m.platform => {
@@ -715,6 +881,7 @@ impl Render for SendToView {
         let c = th::color;
         let checked = self.checked_count();
         let total = self.targets.len();
+        let can_review = checked > 0 && self.storage_notice.is_none();
 
         let mut card = div()
             .id("dialogo-enviar-a")
@@ -735,8 +902,12 @@ impl Render for SendToView {
             .on_any_mouse_down(|_e, _w, cx| cx.stop_propagation());
 
         match &self.step {
+            SendStep::Recover(step) => {
+                card = card.child(self.render_recovery(step, t, cx));
+            }
             SendStep::Compose => {
                 let ent = cx.entity();
+                let n = self.orphans().count();
                 let quick =
                     div()
                         .flex()
@@ -769,7 +940,20 @@ impl Render for SendToView {
                                     this.mark_all(false, cx)
                                 }))
                                 .child("Ninguna"),
-                        );
+                        )
+                        .when(n > 0, |d| {
+                            d.child(
+                                th::text(th::control_button("enviar-recuperar", t), t.text.xs)
+                                    .ml_auto()
+                                    .h(px(t.heights.hit_min))
+                                    .px(px(t.space.s2))
+                                    .text_color(c(t.accent.base))
+                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                        this.open_recovery(Recovery::List, cx)
+                                    }))
+                                    .child(format!("Colas sin sesión ({n}) · Ctrl+O")),
+                            )
+                        });
 
                 let list_el = if self.targets.is_empty() {
                     th::text(div(), t.text.sm)
@@ -810,7 +994,7 @@ impl Render for SendToView {
                                     this.toggle_idx(i, cx)
                                 }))
                                 .child(checkbox_box(t, target.checked))
-                                .child(agent_chip(t, target.agent))
+                                .child(agent_chip(t, target.dest.agent))
                                 .child(
                                     th::text(div(), t.text.sm)
                                         .flex_1()
@@ -885,6 +1069,13 @@ impl Render for SendToView {
                             ent_h.update(cx, |_, cx| cx.emit(SendToEvent::InstallHooks));
                         }))
                     })
+                    .when_some(self.storage_notice, |d, msg| {
+                        d.child(
+                            th::text(div(), t.text.sm)
+                                .text_color(c(t.status.warn.fg))
+                                .child(msg),
+                        )
+                    })
                     .child(quick)
                     .child(list_el)
                     .child(input)
@@ -927,14 +1118,14 @@ impl Render for SendToView {
                                     )
                                     .child(
                                         th::text(
-                                            th::control_button_if("enviar-revisar", t, checked > 0),
+                                            th::control_button_if("enviar-revisar", t, can_review),
                                             t.text.sm,
                                         )
                                         .font_weight(th::weight(t.text.md.weight))
                                         .h(px(t.heights.button))
                                         .px(px(t.space.s3))
                                         .rounded(px(t.radii.md))
-                                        .when(checked > 0, |b| b.border_color(c(t.accent.base)))
+                                        .when(can_review, |b| b.border_color(c(t.accent.base)))
                                         .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
                                             if this.checked_count() > 0 {
                                                 this.proceed(cx);
@@ -945,8 +1136,15 @@ impl Render for SendToView {
                             ),
                     );
             }
-            SendStep::Confirm(plan) => {
-                let sum = build_plan_summary(plan, &self.targets);
+            SendStep::Reviewing(_) => {
+                card = card.child(
+                    th::text(div(), t.text.sm)
+                        .text_color(c(t.fg.primary))
+                        .child("Comprobando agente, conversación y panel… · Esc para volver"),
+                );
+            }
+            SendStep::Confirm(plan, verified) => {
+                let sum = build_plan_summary(plan, &self.targets, verified);
                 let can_send = sum.deliverable_count > 0;
                 let prev = preview_lines(&self.ed.text);
                 let section = |title: String, col: u32, lines: Vec<String>| {
@@ -1069,6 +1267,8 @@ impl Render for SendToView {
 
         div()
             .id("velo-enviar-a")
+            // El editor desaparece al revisar. El foco debe seguir activo en todos los pasos.
+            .track_focus(&self.focus)
             .absolute()
             .top_0()
             .left_0()
@@ -1094,6 +1294,7 @@ pub enum QueueModalEvent {
     Close,
     InstallHooks,
     TogglePause(String, bool),
+    Resolve(String, u64, bool),
     Move(String, usize, usize),
     Remove(String, u64),
     Clear(String),
@@ -1111,6 +1312,7 @@ pub struct QueueModalView {
     queue: SessionQueue,
     hooks_ok: bool,
     hooks_msg: Option<String>,
+    storage_notice: Option<&'static str>,
     can_install_hooks: bool,
     ed: LineEdit,
     preedit: String,
@@ -1125,6 +1327,20 @@ pub struct QueueModalView {
 
 impl EventEmitter<QueueModalEvent> for QueueModalView {}
 
+/// La cola puede haberse llenado o quedar en solo lectura tras abrir el editor.
+fn finish_submission(
+    ed: &mut LineEdit,
+    editing_id: &mut Option<u64>,
+    result: Result<(), promptq::QueueError>,
+) -> Option<String> {
+    if let Err(e) = result {
+        return Some(error_msg(&e).into());
+    }
+    *ed = LineEdit::default();
+    *editing_id = None;
+    None
+}
+
 impl QueueModalView {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
@@ -1137,6 +1353,7 @@ impl QueueModalView {
         queue: Option<SessionQueue>,
         status: &PanelStatus,
         can_install_hooks: bool,
+        storage_notice: Option<&'static str>,
         cx: &mut Context<Self>,
     ) -> Self {
         QueueModalView {
@@ -1147,8 +1364,9 @@ impl QueueModalView {
             state,
             has_pending,
             queue: queue.unwrap_or_default(),
-            hooks_ok: hooks_ok_from_status(status),
-            hooks_msg: hooks_disabled_reason(status).map(str::to_string),
+            hooks_ok: status.hooks_available(agent),
+            hooks_msg: queue_warning(status, [agent]),
+            storage_notice,
             can_install_hooks,
             ed: LineEdit::default(),
             preedit: String::new(),
@@ -1160,6 +1378,33 @@ impl QueueModalView {
             scroll: ScrollHandle::new(),
             appear: crate::motion::entrance_motion(cx.theme()),
         }
+    }
+
+    pub fn delivery_error(&mut self, why: &str, cx: &mut Context<Self>) {
+        self.error = Some(why.to_string());
+        cx.notify();
+    }
+
+    pub fn review_result(
+        &mut self,
+        result: Result<(), promptq::QueueError>,
+        cx: &mut Context<Self>,
+    ) {
+        self.error = result.err().map(|e| error_msg(&e).into());
+        cx.notify();
+    }
+
+    pub fn submission_result(
+        &mut self,
+        result: Result<(), promptq::QueueError>,
+        cx: &mut Context<Self>,
+    ) {
+        self.error = finish_submission(&mut self.ed, &mut self.editing_id, result);
+        if result.is_ok() {
+            self.preedit.clear();
+        }
+        self.want_focus = true;
+        cx.notify();
     }
 
     pub fn session_id(&self) -> &str {
@@ -1177,8 +1422,8 @@ impl QueueModalView {
         self.queue = queue.unwrap_or_default();
         self.state = state;
         self.has_pending = has_pending;
-        self.hooks_ok = hooks_ok_from_status(status);
-        self.hooks_msg = hooks_disabled_reason(status).map(str::to_string);
+        self.hooks_ok = status.hooks_available(self.agent);
+        self.hooks_msg = queue_warning(status, [self.agent]);
         if let Some(eid) = self.editing_id {
             if !self.queue.items.iter().any(|i| i.id == eid) {
                 self.editing_id = None;
@@ -1188,13 +1433,14 @@ impl QueueModalView {
     }
 
     fn submit_input(&mut self, cx: &mut Context<Self>) {
+        if self.storage_notice.is_some() {
+            return;
+        }
         match promptq::validate_text(&self.ed.text) {
             Ok(text) => {
                 self.error = None;
                 let sid = self.session_id.clone();
-                if let Some(item_id) = self.editing_id.take() {
-                    self.ed = LineEdit::default();
-                    self.preedit.clear();
+                if let Some(item_id) = self.editing_id {
                     cx.emit(QueueModalEvent::Edit(sid, item_id, text));
                 } else {
                     if self.queue.items.len() >= MAX_ITEMS_PER_SESSION {
@@ -1202,12 +1448,8 @@ impl QueueModalView {
                         cx.notify();
                         return;
                     }
-                    self.ed = LineEdit::default();
-                    self.preedit.clear();
                     cx.emit(QueueModalEvent::Add(sid, text));
                 }
-                self.want_focus = true;
-                cx.notify();
             }
             Err(e) => {
                 self.error = Some(error_msg(&e).into());
@@ -1364,15 +1606,21 @@ impl Render for QueueModalView {
         let c = th::color;
         let len = self.queue.items.len();
         let paused = self.queue.paused;
-        let can_resume = self.hooks_ok;
+        let locked = self.queue.in_flight || self.queue.unconfirmed();
+        let can_clear = len > 0 && !locked;
+        let can_resume = self.hooks_ok && self.queue.can_resume() && !reviewable(&self.queue);
         let toggle_enabled = !paused || can_resume;
 
-        let status_label = if !self.hooks_ok {
+        let status_label = if reviewable(&self.queue) {
+            ("Sin confirmar · En pausa", t.status.warn.fg)
+        } else if !self.hooks_ok {
             ("Deshabilitada (sin hooks)", t.status.warn.fg)
         } else if paused {
             ("En pausa", t.status.warn.fg)
+        } else if self.queue.delivered() {
+            ("Esperando el turno · Pausa para revisar", t.status.info.fg)
         } else if self.queue.in_flight {
-            ("En vuelo", t.status.info.fg)
+            ("Enviando", t.status.info.fg)
         } else {
             ("Activa", t.status.ok.fg)
         };
@@ -1436,18 +1684,21 @@ impl Render for QueueModalView {
                         .child(if paused { "Reanudar" } else { "Pausar" }),
                     )
                     .child(
-                        th::text(th::control_button_if("cola-vaciar", t, len > 0), t.text.xs)
-                            .h(px(t.heights.button))
-                            .px(px(t.space.s2))
-                            .rounded(px(t.radii.md))
-                            .when(len > 0, |b| {
-                                b.text_color(c(t.status.error.fg))
-                                    .border_color(c(t.status.error.fg))
-                                    .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
-                                        cx.emit(QueueModalEvent::Clear(this.session_id.clone()));
-                                    }))
-                            })
-                            .child("Vaciar"),
+                        th::text(
+                            th::control_button_if("cola-vaciar", t, can_clear),
+                            t.text.xs,
+                        )
+                        .h(px(t.heights.button))
+                        .px(px(t.space.s2))
+                        .rounded(px(t.radii.md))
+                        .when(can_clear, |b| {
+                            b.text_color(c(t.status.error.fg))
+                                .border_color(c(t.status.error.fg))
+                                .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                                    cx.emit(QueueModalEvent::Clear(this.session_id.clone()));
+                                }))
+                        })
+                        .child("Vaciar"),
                     ),
             );
 
@@ -1462,7 +1713,11 @@ impl Render for QueueModalView {
         } else {
             div()
                 .id("cola-lista")
-                .max_h(px(t.heights.menu_max))
+                .max_h(px(if reviewable(&self.queue) {
+                    t.heights.menu_max / 3.0
+                } else {
+                    t.heights.menu_max
+                }))
                 .overflow_y_scroll()
                 .track_scroll(&self.scroll)
                 .flex()
@@ -1477,6 +1732,8 @@ impl Render for QueueModalView {
                     let item_id = item.id;
                     let item_text = item.text.clone();
                     let is_editing = self.editing_id == Some(item_id);
+                    let editable = !locked || idx > 0;
+                    let can_move_up = idx > usize::from(locked);
                     div()
                         .id(("cola-item", idx))
                         .px(px(t.space.s2))
@@ -1504,57 +1761,72 @@ impl Render for QueueModalView {
                                 .text_color(c(t.fg.primary))
                                 .child(single_line_display(&item.text)),
                         )
-                        .child(
-                            th::text(
-                                th::control_icon_if(("cola-subir", idx), t, idx > 0),
-                                t.text.xs,
+                        .when(!editable, |d| {
+                            d.child(
+                                th::text(div(), t.text.xs)
+                                    .text_color(c(t.status.warn.fg))
+                                    .child(if reviewable(&self.queue) {
+                                        "Sin confirmar"
+                                    } else if self.queue.delivered() {
+                                        "Esperando turno"
+                                    } else {
+                                        "Enviando"
+                                    }),
                             )
-                            .when(idx > 0, |b| {
-                                b.on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
-                                    cx.emit(QueueModalEvent::Move(
-                                        this.session_id.clone(),
-                                        idx,
-                                        idx - 1,
-                                    ));
-                                }))
-                            })
-                            .child("↑"),
-                        )
-                        .child(
-                            th::text(
-                                th::control_icon_if(("cola-bajar", idx), t, idx + 1 < len),
-                                t.text.xs,
+                        })
+                        .when(editable, |d| {
+                            d.child(
+                                button_if(
+                                    ("cola-subir", idx),
+                                    Icon::Up,
+                                    "Subir en la cola",
+                                    t,
+                                    can_move_up,
+                                )
+                                .when(can_move_up, |b| {
+                                    b.on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
+                                        cx.emit(QueueModalEvent::Move(
+                                            this.session_id.clone(),
+                                            idx,
+                                            idx - 1,
+                                        ));
+                                    }))
+                                }),
                             )
-                            .when(idx + 1 < len, |b| {
-                                b.on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
-                                    cx.emit(QueueModalEvent::Move(
-                                        this.session_id.clone(),
-                                        idx,
-                                        idx + 1,
-                                    ));
-                                }))
-                            })
-                            .child("↓"),
-                        )
-                        .child(
-                            th::text(th::control_button(("cola-editar", idx), t), t.text.xs)
-                                .h(px(t.heights.icon_button))
-                                .px(px(t.space.s2))
-                                .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
-                                    this.start_edit(item_id, &item_text, cx);
-                                }))
-                                .child("Editar"),
-                        )
-                        .child(
-                            th::text(th::control_icon(("cola-borrar", idx), t), t.text.xs)
-                                .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
-                                    cx.emit(QueueModalEvent::Remove(
-                                        this.session_id.clone(),
-                                        item_id,
-                                    ));
-                                }))
-                                .child("×"),
-                        )
+                            .child(
+                                button_if(
+                                    ("cola-bajar", idx),
+                                    Icon::Down,
+                                    "Bajar en la cola",
+                                    t,
+                                    idx + 1 < len,
+                                )
+                                .when(idx + 1 < len, |b| {
+                                    b.on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
+                                        cx.emit(QueueModalEvent::Move(
+                                            this.session_id.clone(),
+                                            idx,
+                                            idx + 1,
+                                        ));
+                                    }))
+                                }),
+                            )
+                            .child(
+                                button(("cola-editar", idx), Icon::Edit, "Editar mensaje", t)
+                                    .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
+                                        this.start_edit(item_id, &item_text, cx);
+                                    })),
+                            )
+                            .child(
+                                button(("cola-borrar", idx), Icon::Close, "Quitar de la cola", t)
+                                    .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
+                                        cx.emit(QueueModalEvent::Remove(
+                                            this.session_id.clone(),
+                                            item_id,
+                                        ));
+                                    })),
+                            )
+                        })
                 }))
                 .into_any_element()
         };
@@ -1602,7 +1874,24 @@ impl Render for QueueModalView {
                     ent_h.update(cx, |_, cx| cx.emit(QueueModalEvent::InstallHooks));
                 }))
             })
+            .when_some(self.storage_notice, |d, msg| {
+                d.child(
+                    th::text(div(), t.text.sm)
+                        .text_color(c(t.status.warn.fg))
+                        .child(msg),
+                )
+            })
             .child(controls)
+            .when_some(
+                review_prompt(&self.queue, t, cx, |this, id, received, cx| {
+                    cx.emit(QueueModalEvent::Resolve(
+                        this.session_id.clone(),
+                        id,
+                        received,
+                    ));
+                }),
+                |d, prompt| d.child(prompt),
+            )
             .child(list_el)
             .child(input)
             .when_some(self.error.as_ref(), |d, err| {
@@ -1652,26 +1941,36 @@ impl Render for QueueModalView {
                                     .child("Cerrar"),
                             )
                             .child(
-                                th::text(th::control_button("cola-anadir", t), t.text.sm)
-                                    .font_weight(th::weight(t.text.md.weight))
-                                    .h(px(t.heights.button))
-                                    .px(px(t.space.s3))
-                                    .rounded(px(t.radii.md))
-                                    .border_color(c(t.accent.base))
-                                    .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
-                                        this.submit_input(cx);
-                                    }))
-                                    .child(if self.editing_id.is_some() {
+                                th::text(
+                                    th::control_button_if(
+                                        "cola-anadir",
+                                        t,
+                                        self.storage_notice.is_none(),
+                                    ),
+                                    t.text.sm,
+                                )
+                                .font_weight(th::weight(t.text.md.weight))
+                                .h(px(t.heights.button))
+                                .px(px(t.space.s3))
+                                .rounded(px(t.radii.md))
+                                .border_color(c(t.accent.base))
+                                .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                                    this.submit_input(cx);
+                                }))
+                                .child(
+                                    if self.editing_id.is_some() {
                                         "Guardar"
                                     } else {
                                         "Añadir"
-                                    }),
+                                    },
+                                ),
                             ),
                     ),
             );
 
         div()
             .id("velo-cola")
+            .track_focus(&self.focus)
             .absolute()
             .top_0()
             .left_0()
@@ -1691,8 +1990,7 @@ impl Render for QueueModalView {
 #[cfg(test)]
 mod tests {
     use super::{
-        build_plan_summary, hooks_disabled_reason, hooks_ok_from_status, insert_prompt_text,
-        SendTarget,
+        build_plan_summary, hooks_disabled_reason, insert_prompt_text, queue_warning, SendTarget,
     };
     use crate::tree_view::name_input::LineEdit;
     use agm_core::claude::AgentId;
@@ -1702,11 +2000,15 @@ mod tests {
 
     fn target(id: &str, agent: AgentId, st: SessionState, pending: bool) -> SendTarget {
         SendTarget {
-            session_id: id.into(),
-            project_id: "p1".into(),
+            dest: super::PromptDestination {
+                session_id: id.into(),
+                project_id: "p1".into(),
+                agent,
+                cwd: "/home/u/proj".into(),
+                pid: Some(123),
+            },
             project_name: "proj".into(),
             session_name: format!("ses-{id}"),
-            agent,
             state: st,
             has_pending: pending,
             queue_len: 0,
@@ -1717,15 +2019,25 @@ mod tests {
 
     #[test]
     fn estado_hooks_y_motivo_deshabilitado() {
+        let mut agents = agm_core::panel_driver::AgentHooks::from_config([
+            (AgentId::Claude, HooksState::Installed),
+            (AgentId::Codex, HooksState::Missing),
+        ]);
+        agents.set_support(AgentId::Claude, true);
+        agents.set_support(AgentId::Codex, true);
         let ok = PanelStatus {
-            agents: Default::default(),
+            agents,
             link: Link::Up {
                 hooks: true,
                 busy: false,
             },
             hooks: HooksState::Installed,
         };
-        assert!(hooks_ok_from_status(&ok));
+        assert!(ok.hooks_available(AgentId::Claude));
+        assert!(!ok.hooks_available(AgentId::Codex));
+        assert_eq!(queue_warning(&ok, [AgentId::Claude]), None);
+        let warning = queue_warning(&ok, [AgentId::Claude, AgentId::Codex]).unwrap();
+        assert!(warning.contains("Codex") && !warning.contains("Claude"));
         assert_eq!(hooks_disabled_reason(&ok), None);
 
         let missing = PanelStatus {
@@ -1736,18 +2048,18 @@ mod tests {
             },
             hooks: HooksState::Missing,
         };
-        assert!(!hooks_ok_from_status(&missing));
+        assert!(!missing.hooks_available(AgentId::Claude));
         assert!(hooks_disabled_reason(&missing).is_some());
 
         let busy = PanelStatus {
-            agents: Default::default(),
+            agents,
             link: Link::Up {
                 hooks: false,
                 busy: true,
             },
             hooks: HooksState::Installed,
         };
-        assert!(!hooks_ok_from_status(&busy));
+        assert!(!busy.hooks_available(AgentId::Claude));
         assert!(hooks_disabled_reason(&busy).is_some());
     }
 
@@ -1763,7 +2075,7 @@ mod tests {
         let book = QueueBook::new();
         let statuses = targets.iter().map(SendTarget::as_status);
         let plan = book.plan_send(&["s1", "s2", "s3", "s4", "s5"], statuses, true);
-        let sum = build_plan_summary(&plan, &targets);
+        let sum = build_plan_summary(&plan, &targets, &[]);
         assert_eq!(sum.now_names, vec!["proj · ses-s1", "proj · ses-s4"]);
         assert_eq!(sum.queued_names, vec!["proj · ses-s2", "proj · ses-s5"]);
         assert_eq!(
@@ -1778,5 +2090,19 @@ mod tests {
         let mut ed = LineEdit::default();
         insert_prompt_text(&mut ed, "hola\r\n\x07mundo\t!");
         assert_eq!(ed.text, "hola\nmundo\t!");
+    }
+
+    #[test]
+    fn al_fallar_alta_o_edicion_el_texto_y_seleccion_siguen_en_la_cola() {
+        use agm_core::promptq::QueueError;
+        let draft = LineEdit::new("revisar\nmañana", 0..7);
+        for (id, error) in [(None, QueueError::Full), (Some(5), QueueError::ReadOnly)] {
+            let mut ed = draft.clone();
+            let mut editing = id;
+            assert!(super::finish_submission(&mut ed, &mut editing, Err(error)).is_some());
+            assert_eq!((ed.clone(), editing), (draft.clone(), id));
+            assert!(super::finish_submission(&mut ed, &mut editing, Ok(())).is_none());
+            assert_eq!((ed, editing), (LineEdit::default(), None));
+        }
     }
 }

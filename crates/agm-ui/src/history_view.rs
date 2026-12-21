@@ -356,7 +356,7 @@ impl Render for HistoryView {
             _ => None,
         };
         let footer = if self.model.truncated {
-            "Mostrando las más recientes (tope del helper)"
+            "Historial parcial"
         } else {
             ""
         };

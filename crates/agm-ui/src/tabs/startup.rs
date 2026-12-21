@@ -137,6 +137,7 @@ impl WorkspaceView {
             }
             return;
         };
+        let mut sessions_changed = false;
         for ev in rx.try_iter().collect::<Vec<_>>() {
             match ev {
                 Event::Sessions(s) => {
@@ -148,6 +149,7 @@ impl WorkspaceView {
                     ));
                     self.toast_new(&s);
                     self.snapshot = Some(s);
+                    sessions_changed = true;
                     self.dispatch_queues(cx);
                     self.sync_queue_modals(cx);
                     any = true;
@@ -173,6 +175,9 @@ impl WorkspaceView {
                 }
                 _ => {}
             }
+        }
+        if sessions_changed {
+            self.capture_conversations(cx);
         }
         if any {
             cx.notify();

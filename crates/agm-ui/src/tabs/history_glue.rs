@@ -1,7 +1,7 @@
 //! Story 154 (v1.9, FR-105, S327/S328): cableado del selector «Historial de sesiones» con el espacio de trabajo.
 //!
 //! Abrirlo (Ctrl+Shift+A, comando de paleta o «Historial» de la tarjeta del Panel) pide la lista al helper en un hilo de fondo;
-//! «Reanudar» abre un panel `claude` NUEVO del proyecto con `Tab.first_args = ["--resume", id]` (solo ese panel; el actual no cambia).
+//! «Reanudar» crea un panel del proveedor elegido y guarda en él la referencia exacta.
 
 use super::*;
 use crate::history_view::{Fetch, HistoryEvent, HistoryView};
@@ -34,7 +34,7 @@ impl WorkspaceView {
     }
 
     /// Abre el historial del proyecto activo (no hace nada en el Panel, Ajustes, Uso…: sin proyecto no hay historial).
-    pub(super) fn open_history(&mut self, window: &Window, cx: &mut Context<Self>) {
+    pub(crate) fn open_history(&mut self, window: &Window, cx: &mut Context<Self>) {
         if self.history.is_some() || self.confirm.is_some() || !self.cmd_ctx().has_project {
             return;
         }
@@ -72,7 +72,7 @@ impl WorkspaceView {
                     && agm_core::history::resume_args_for(*agent, id).as_ref() == Some(args)
                 {
                     if let Some(kind) = pane_kind_for_resume(*agent) {
-                        this.add_pane_with(None, kind, args.clone(), window, cx);
+                        this.add_pane_full(None, kind, Some(id.clone()), None, window, cx);
                     }
                 }
             }

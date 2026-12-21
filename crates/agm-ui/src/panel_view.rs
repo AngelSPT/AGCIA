@@ -13,6 +13,7 @@
 //! - Sin sesiones o sin hooks: estados vacíos (`empty_state`) con la acción `install-hooks`.
 //!
 //! La lógica de orden y recuentos es pura ([`order_cards`], [`targets`], [`summary_counts`]) y se prueba sin ventana.
+use crate::action_icon::{button, glyph, Icon};
 use crate::empty_state::{self, Action, Empty};
 use crate::tabs::WorkspaceView;
 use crate::theme::{self as th, ActiveTheme};
@@ -76,6 +77,7 @@ pub struct QueueBadge {
     pub len: usize,
     pub paused: bool,
     pub in_flight: bool,
+    pub unconfirmed: bool,
 }
 
 /// Todo lo que necesita el panel para pintarse.
@@ -106,6 +108,7 @@ pub struct QueueActions {
 /// Rótulo del chip/botón de cola de una fila del Panel.
 pub fn queue_badge_label(q: Option<QueueBadge>, hooks_ok: bool) -> String {
     match q {
+        Some(b) if b.unconfirmed => format!("Cola ({} · Sin confirmar)", b.len),
         Some(b) if b.len > 0 && !hooks_ok => format!("Cola ({} · deshab.)", b.len),
         Some(b) if b.len > 0 && b.paused => format!("Cola ({} · pausa)", b.len),
         Some(b) if b.len > 0 && b.in_flight => format!("Cola ({} · envío)", b.len),
@@ -282,34 +285,10 @@ pub fn supports_resume(agent: agm_core::claude::AgentId) -> bool {
     !matches!(agent, agm_core::claude::AgentId::Gemini)
 }
 
-fn valid_real_session_id(session_id: &str) -> Option<&str> {
-    let id = session_id.trim();
-    (!id.is_empty()
-        && !id.starts_with(agm_core::agents::FG_SESSION_PREFIX)
-        && agm_core::history::valid_id(id))
-    .then_some(id)
-}
-
-/// Sugerencia de comando para reanudar una sesión fallida según el proveedor (AC5, S338).
-/// Claude/Antigravity usan `--continue`; Codex usa `codex resume <id>` (o `codex resume` si el id es sintético `fg:`
-/// o no es válido); OpenCode usa `opencode --session <id>` (o `opencode --continue`); Gemini no ofrece reanudación (`None`).
+/// El Panel muestra el mismo comando por ID que Historial. Una sesión sintética no tiene ID reanudable.
 pub fn resume_hint(agent: agm_core::claude::AgentId, session_id: &str) -> Option<String> {
-    use agm_core::claude::AgentId;
-    if !supports_resume(agent) {
-        return None;
-    }
-    match agent {
-        AgentId::Claude | AgentId::Antigravity => Some(format!("{} --continue", agent.cmd())),
-        AgentId::Codex => Some(match valid_real_session_id(session_id) {
-            Some(id) => format!("codex resume {id}"),
-            None => "codex resume".to_string(),
-        }),
-        AgentId::OpenCode => Some(match valid_real_session_id(session_id) {
-            Some(id) => format!("opencode --session {id}"),
-            None => "opencode --continue".to_string(),
-        }),
-        AgentId::Gemini => None,
-    }
+    let args = agm_core::history::resume_args_for(agent, session_id)?;
+    Some(format!("{} {}", agent.cmd(), args.join(" ")))
 }
 
 /// Color del punto indicador del proveedor (NFR-9: siempre desde los tokens de `usage.*`).
@@ -374,7 +353,6 @@ pub fn render(
     let refresh = recheck.clone();
     let send_act = queue.open_send.clone();
     let hooks_act = queue.install_hooks.clone();
-    let hooks_ok = crate::queue_modals::hooks_ok_from_status(&d.status);
     let checked_n = checked_live_count(&d.cards, &d.checked);
     let t = cx.theme();
     let c = th::color;
@@ -467,14 +445,17 @@ pub fn render(
                         .child("Actualizar"),
                 ),
         );
-    let banner = crate::queue_modals::hooks_disabled_reason(&d.status).map(|reason| {
+    let banner = crate::queue_modals::queue_warning(
+        &d.status,
+        d.cards.iter().flat_map(|card| card.live()).map(|s| s.agent),
+    ).map(|reason| {
         let msg = if d.status.hooks == HooksState::Missing {
             format!(
                 "Hooks sin instalar (Claude, Antigravity, Codex, Gemini y OpenCode): la cola queda deshabilitada y el panel solo se actualiza al abrirlo o con «Actualizar» (y cada 30 s con sesiones trabajando). Instálalos con {}.",
                 agm_core::empty::INSTALL_HOOKS
             )
         } else {
-            reason.to_string()
+            reason
         };
         let show_install = d.status.hooks == HooksState::Missing && d.can_install_hooks;
         div()
@@ -519,7 +500,7 @@ pub fn render(
             d.selected,
             &d.checked,
             &d.queues,
-            hooks_ok,
+            &d.status,
             &go,
             &decide,
             &dismiss,
@@ -590,7 +571,7 @@ fn render_card(
     selected: Option<usize>,
     checked: &HashSet<String>,
     queues: &HashMap<String, QueueBadge>,
-    hooks_ok: bool,
+    status: &PanelStatus,
     go: &Go,
     decide: &Decide,
     dismiss: &ExtAct,
@@ -745,7 +726,7 @@ fn render_card(
             selected == Some(first + j),
             checked.contains(&s.session_id),
             queues.get(&s.session_id).copied(),
-            hooks_ok,
+            status.hooks_available(s.agent),
             go,
             decide,
             dismiss,
@@ -1262,6 +1243,7 @@ mod tests {
             cwd: "/x".into(),
             name: None,
             state: st,
+            turn: Default::default(),
             since_ms: 0,
             pending: None,
             external: false,
@@ -1562,9 +1544,22 @@ mod tests {
         assert_eq!(
             queue_badge_label(
                 Some(QueueBadge {
+                    len: 1,
+                    paused: true,
+                    unconfirmed: true,
+                    ..Default::default()
+                }),
+                false,
+            ),
+            "Cola (1 · Sin confirmar)"
+        );
+        assert_eq!(
+            queue_badge_label(
+                Some(QueueBadge {
                     len: 3,
                     paused: false,
-                    in_flight: false
+                    in_flight: false,
+                    unconfirmed: false,
                 }),
                 true
             ),
@@ -1575,7 +1570,8 @@ mod tests {
                 Some(QueueBadge {
                     len: 2,
                     paused: true,
-                    in_flight: false
+                    in_flight: false,
+                    unconfirmed: false,
                 }),
                 true
             ),
@@ -1586,7 +1582,8 @@ mod tests {
                 Some(QueueBadge {
                     len: 2,
                     paused: false,
-                    in_flight: true
+                    in_flight: true,
+                    unconfirmed: false,
                 }),
                 true
             ),
@@ -1597,7 +1594,8 @@ mod tests {
                 Some(QueueBadge {
                     len: 3,
                     paused: false,
-                    in_flight: false
+                    in_flight: false,
+                    unconfirmed: false,
                 }),
                 false
             ),
@@ -1705,11 +1703,11 @@ mod tests {
 
         assert_eq!(
             super::resume_hint(AgentId::Claude, "s1").as_deref(),
-            Some("claude --continue")
+            Some("claude --resume s1")
         );
         assert_eq!(
             super::resume_hint(AgentId::Antigravity, "s2").as_deref(),
-            Some("agy --continue")
+            Some("agy --resume s2")
         );
         assert_eq!(
             super::resume_hint(AgentId::Codex, "01941234-5678-7abc-8def-0123456789ab").as_deref(),
@@ -1717,11 +1715,11 @@ mod tests {
         );
         assert_eq!(
             super::resume_hint(AgentId::Codex, "fg:codex:proj-0").as_deref(),
-            Some("codex resume")
+            None
         );
         assert_eq!(
             super::resume_hint(AgentId::Codex, "malo; rm -rf ~").as_deref(),
-            Some("codex resume")
+            None
         );
         assert_eq!(
             super::resume_hint(AgentId::OpenCode, "ses_abc-123").as_deref(),
@@ -1729,11 +1727,11 @@ mod tests {
         );
         assert_eq!(
             super::resume_hint(AgentId::OpenCode, "fg:opencode:proj-2").as_deref(),
-            Some("opencode --continue")
+            None
         );
         assert_eq!(
             super::resume_hint(AgentId::OpenCode, "malo; rm -rf ~").as_deref(),
-            Some("opencode --continue")
+            None
         );
         assert_eq!(super::resume_hint(AgentId::Gemini, "g1"), None);
         assert_eq!(

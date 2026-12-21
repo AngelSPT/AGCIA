@@ -407,7 +407,7 @@ impl WorkspaceView {
                 project,
                 sessions,
                 procs: Vec::new(),
-                resume_cmd: None,
+                agent_active: false,
                 unknown: false,
                 dont_ask: false,
                 pane: None,
@@ -470,7 +470,7 @@ impl WorkspaceView {
             return;
         };
         let kind_of = |sess: &str| agents.iter().find(|(s, _)| s == sess).map(|(_, k)| *k);
-        let (procs, unknown, resume_cmd) = match &res {
+        let (procs, unknown, agent_active) = match &res {
             Ok(v) => {
                 let busy: Vec<&PaneProc> = v
                     .iter()
@@ -483,12 +483,12 @@ impl WorkspaceView {
                         None => p.command.clone(),
                     })
                     .collect::<Vec<_>>();
-                let resume_cmd = busy
+                let agent_active = busy
                     .iter()
-                    .find_map(|p| kind_of(&p.session).and_then(pane_resume_cmd));
-                (names, false, resume_cmd)
+                    .any(|p| kind_of(&p.session).is_some_and(PaneKind::is_agent));
+                (names, false, agent_active)
             }
-            Err(_) => (Vec::new(), true, None),
+            Err(_) => (Vec::new(), true, false),
         };
         let (q_sids, q_items) = self.affected_queues_for_tab(i);
         if procs.is_empty() && !unknown && q_items == 0 {
@@ -506,7 +506,7 @@ impl WorkspaceView {
             project,
             sessions: n,
             procs,
-            resume_cmd,
+            agent_active,
             unknown,
             dont_ask: false,
             pane: None,
@@ -523,21 +523,25 @@ impl WorkspaceView {
     /// «Cerrar y terminar»: guarda «No volver a preguntar» si está marcada, aplica la decisión de cola (AC4) y cierra.
     pub(super) fn confirm_close(&mut self, cx: &mut Context<Self>) {
         let Some(c) = self.confirm.take() else { return };
+        let Some(i) = self.ws.tabs.iter().position(|t| t.session == c.session) else {
+            return;
+        };
+        let pane = c
+            .pane
+            .filter(|_| self.views.get(i).is_some_and(|tp| tp.layout.len() > 1));
+        if let Err(why) = self.apply_close_queues(&c.queue_sessions, c.keep_queue) {
+            self.notice = Some(format!("Cierre cancelado · {why}"));
+            self.focus_pending = true;
+            cx.notify();
+            return;
+        }
         if c.dont_ask {
             self.ws.skip_close_confirm = true;
             self.save_now();
         }
-        if !c.queue_sessions.is_empty() {
-            self.apply_close_queues(&c.queue_sessions, c.keep_queue);
-        }
-        if let Some(i) = self.ws.tabs.iter().position(|t| t.session == c.session) {
-            match c.pane {
-                // el último terminal de la pestaña (los demás se cerraron mientras tanto) = cerrar la pestaña
-                Some((id, _)) if self.views.get(i).is_some_and(|tp| tp.layout.len() > 1) => {
-                    self.close_pane_at(i, id, cx)
-                }
-                _ => self.close_at(i, cx),
-            }
+        match pane {
+            Some((id, _)) => self.close_pane_at(i, id, cx),
+            None => self.close_at(i, cx),
         }
         self.focus_pending = true;
         cx.notify();
@@ -722,42 +726,17 @@ pub(super) fn pane_proc_name(kind: PaneKind, fallback: &str) -> String {
     }
 }
 
-pub(super) fn pane_resume_cmd(kind: PaneKind) -> Option<&'static str> {
-    match kind {
-        PaneKind::Claude => Some("claude --continue"),
-        PaneKind::Antigravity => Some("agy --continue"),
-        PaneKind::Codex => Some("codex resume --last"),
-        PaneKind::OpenCode => Some("opencode --continue"),
-        PaneKind::Bash => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{pane_proc_name, pane_resume_cmd};
+    use super::pane_proc_name;
     use agm_core::layout::PaneKind;
 
     #[test]
-    fn nombre_y_comando_de_recuperacion_por_tipo_de_panel() {
+    fn nombre_por_tipo_de_panel() {
         assert_eq!(pane_proc_name(PaneKind::Claude, "x"), "claude");
         assert_eq!(pane_proc_name(PaneKind::Antigravity, "x"), "agy");
         assert_eq!(pane_proc_name(PaneKind::Codex, "x"), "codex");
         assert_eq!(pane_proc_name(PaneKind::OpenCode, "x"), "opencode");
         assert_eq!(pane_proc_name(PaneKind::Bash, "vim"), "vim");
-
-        assert_eq!(pane_resume_cmd(PaneKind::Claude), Some("claude --continue"));
-        assert_eq!(
-            pane_resume_cmd(PaneKind::Antigravity),
-            Some("agy --continue")
-        );
-        assert_eq!(
-            pane_resume_cmd(PaneKind::Codex),
-            Some("codex resume --last")
-        );
-        assert_eq!(
-            pane_resume_cmd(PaneKind::OpenCode),
-            Some("opencode --continue")
-        );
-        assert_eq!(pane_resume_cmd(PaneKind::Bash), None);
     }
 }

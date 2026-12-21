@@ -6,9 +6,9 @@ pub const INSTALL_HELPER: &str = "scripts/install-helper.sh";
 /// Acción que se indica cuando faltan los hooks de AGCIA en `~/.claude/settings.json` (story 29).
 pub const INSTALL_HOOKS: &str = "~/.local/bin/agm-helper install-hooks";
 
-/// Etiquetas de la banda de «sesión terminada» (QA 24 D5): en un panel `claude` la primera (primaria, con foco) continúa la
-/// conversación (`claude --continue`) y la segunda abre `claude` limpio; en bash hay una sola.
+/// Etiquetas de la banda de «sesión terminada». La acción primaria requiere una conversación identificada.
 pub const CONTINUE: &str = "Continuar conversación";
+pub const HISTORY: &str = "Historial";
 pub const NEW_CHAT: &str = "Nueva conversación";
 pub const START: &str = "Iniciar sesión";
 /// Acción explícita para lanzar `claude` en un panel nuevo de la carpeta (story 40, FR-27).
@@ -20,11 +20,19 @@ pub const CODEX_HERE: &str = "Abrir Codex aquí";
 /// Acción explícita para lanzar OpenCode (`opencode`) en un panel nuevo de la carpeta.
 pub const OPENCODE_HERE: &str = "Abrir OpenCode aquí";
 
-pub fn session_actions(bash: bool) -> Vec<&'static str> {
+pub fn session_actions(bash: bool, has_id: bool) -> &'static [&'static str] {
     if bash {
-        vec![START, CLAUDE_HERE]
+        &[
+            START,
+            CLAUDE_HERE,
+            ANTIGRAVITY_HERE,
+            CODEX_HERE,
+            OPENCODE_HERE,
+        ]
+    } else if has_id {
+        &[CONTINUE, HISTORY, NEW_CHAT]
     } else {
-        vec![CONTINUE, NEW_CHAT]
+        &[HISTORY, NEW_CHAT]
     }
 }
 
@@ -64,6 +72,19 @@ pub fn dead_message(code: Option<i32>) -> String {
         Some(c) => format!("Proceso terminado · código {c}"),
         None => "Proceso terminado".to_string(),
     }
+}
+
+/// El mensaje del proveedor puede quedar fuera de la rejilla tras redimensionar.
+/// `attempt` indica si se solicitó reanudar y, en ese caso, si había un ID válido.
+pub fn ended_message(code: Option<i32>, attempt: Option<bool>) -> String {
+    let reason = match (code, attempt) {
+        (Some(0), _) | (_, None) => return dead_message(code),
+        (_, Some(false)) => "Falta un identificador para reanudar.",
+        (_, Some(true)) => "No se pudo reanudar o el agente terminó con error.",
+    };
+    let shortcut = crate::shortcuts::effective(crate::shortcuts::SESSION_HISTORY);
+    let status = code.map_or_else(String::new, |n| format!(" · código {n}"));
+    format!("{reason} Elige otra sesión en Historial ({shortcut}){status}")
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -142,22 +163,30 @@ pub struct Resolved {
 const MIN_GAP: std::time::Duration = std::time::Duration::from_secs(1);
 
 impl DeadWatch {
-    /// Tras `respawn-pane`: se espera a que desaparezca la línea vieja antes de volver a detectar.
+    /// Cada relanzamiento tiene un nonce nuevo. Mientras tmux responde no consultar el proceso anterior.
     pub fn begin_respawn(&mut self) {
-        self.dead = false;
-        self.respawn_wait = true;
+        *self = Self {
+            respawn_wait: true,
+            ..Self::default()
+        };
+    }
+
+    /// El proveedor puede rechazar la conversación sin llegar a pintar una rejilla vacía.
+    /// Verificar siempre el proceso nuevo, incluso si el anterior murió hace < MIN_GAP.
+    pub fn finish_respawn(&mut self, ok: bool, now: std::time::Instant) -> Step {
+        self.respawn_wait = false;
+        if ok {
+            self.query(now)
+        } else {
+            self.dead = true;
+            Step::Idle
+        }
     }
 
     /// Se vio la rejilla: `found` = línea con la marca de este lanzamiento (y su código).
     pub fn grid(&mut self, found: Option<Option<i32>>, now: std::time::Instant) -> Step {
         if found.is_none() {
             self.alive_seen = false;
-        }
-        if self.respawn_wait {
-            if found.is_none() {
-                self.respawn_wait = false;
-            }
-            return Step::Idle;
         }
         // La línea es solo una pista: se confirma con tmux; con el panel ya muerto se confirma de nuevo si la línea sale de la
         // pantalla (¿revivió?).
@@ -170,6 +199,9 @@ impl DeadWatch {
 
     /// Consulta pedida sin mirar la rejilla (al enganchar el panel: ya podía estar muerto de una ejecución anterior).
     pub fn query(&mut self, now: std::time::Instant) -> Step {
+        if self.respawn_wait {
+            return Step::Idle;
+        }
         if self.pending {
             self.again = true;
             return Step::Idle;
@@ -272,9 +304,22 @@ mod tests {
     }
 
     #[test]
-    fn la_banda_ofrece_continuar_primero_en_claude_y_una_accion_en_bash() {
-        assert_eq!(session_actions(false), vec![CONTINUE, NEW_CHAT]);
-        assert_eq!(session_actions(true), vec![START, CLAUDE_HERE]);
+    fn fallo_de_reanudacion_visible_sin_depender_de_la_rejilla() {
+        let missing = ended_message(Some(1), Some(false));
+        assert!(missing.contains("Falta un identificador"));
+        let failed = ended_message(Some(23), Some(true));
+        assert!(failed.contains("No se pudo reanudar"));
+        assert!(failed.contains("Historial") && failed.contains("código 23"));
+        assert_eq!(ended_message(Some(0), Some(true)), dead_message(Some(0)));
+        assert_eq!(ended_message(Some(1), None), dead_message(Some(1)));
+    }
+
+    #[test]
+    fn la_banda_ofrece_continuar_solo_con_identificador() {
+        assert_eq!(session_actions(false, true), &[CONTINUE, HISTORY, NEW_CHAT]);
+        assert_eq!(session_actions(false, false), &[HISTORY, NEW_CHAT]);
+        assert_eq!(session_actions(true, true)[0], START);
+        assert!(!session_actions(true, true).contains(&CONTINUE));
     }
 
     #[test]
@@ -344,6 +389,28 @@ mod tests {
     }
 
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn rechazo_inmediato_tras_reanudar_vuelve_a_mostrar_la_banda() {
+        let mut watch = DeadWatch::default();
+        let now = Instant::now();
+        assert_eq!(watch.query(now), Step::Query);
+        assert_eq!(
+            watch.result(Some((true, Some(1))), None).outcome,
+            Outcome::Died(Some(1))
+        );
+        watch.begin_respawn();
+        let soon = now + Duration::from_millis(10);
+        assert_eq!(watch.grid(Some(Some(2)), soon), Step::Idle);
+        assert_eq!(watch.finish_respawn(true, soon), Step::Query);
+        assert_eq!(
+            watch.result(Some((true, Some(2))), None).outcome,
+            Outcome::Died(Some(2))
+        );
+        watch.begin_respawn();
+        assert_eq!(watch.finish_respawn(false, soon), Step::Idle);
+        assert!(watch.dead);
+    }
 
     /// D8 (seguimiento QA 36): la línea de tmux llega mientras la consulta de enganche sigue en vuelo. Antes el evento se
     /// descartaba y, como un panel muerto no vuelve a emitir salida, la banda no aparecía nunca.

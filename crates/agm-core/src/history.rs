@@ -8,15 +8,17 @@ use agm_proto::{TranscriptReq, TranscriptSession, TRANSCRIPT_MAX_COUNT, TRANSCRI
 /// Texto cuando el helper no declara `transcripts` (error no fatal).
 pub const HELPER_OUTDATED: &str = "requiere actualizar el helper";
 
-/// `[0-9A-Za-z_-]{1,64}` (R103, FR-47 AC3): único id aceptado para reanudar o contar.
+/// `[0-9A-Za-z_-]{1,64}` (R103, FR-47 AC3), sin guion inicial para que un ID no
+/// pueda seleccionar otra operación de la CLI (por ejemplo, `codex resume --last`).
 pub fn valid_id(id: &str) -> bool {
     (1..=64).contains(&id.len())
+        && !id.starts_with('-')
         && id
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
-/// Argv de primer arranque para reanudar según agente; `None` si el id no es válido o el agente no lo soporta.
+/// Argv de reanudación exacta según agente; `None` si el id no es válido o el agente no lo soporta.
 pub fn resume_args_for(agent: crate::claude::AgentId, id: &str) -> Option<Vec<String>> {
     use crate::claude::AgentId;
     if !valid_id(id) {
@@ -429,10 +431,20 @@ impl Model {
     /// con un id no válido (FR-105 AC3).
     pub fn resume_selected(&mut self, now: u64) -> Result<(String, Vec<String>), String> {
         let (id, agent) = match self.visible(now).get(self.sel) {
-            Some(s) => (
-                s.id.clone(),
-                crate::claude::AgentId::from_name(s.agent.as_deref()),
-            ),
+            Some(s) => {
+                // El helper antiguo omitía `agent` en las filas de Claude. Un proveedor
+                // explícito desconocido nunca debe enviar su ID a Claude por defecto.
+                let name = s.agent.as_deref();
+                let agent = crate::claude::AgentId::from_name(name);
+                if agent == crate::claude::AgentId::Claude
+                    && name.is_some_and(|n| !n.trim().eq_ignore_ascii_case("claude"))
+                {
+                    let msg = "No se reconoce el agente de esta conversación.".to_string();
+                    self.notice = Some(msg.clone());
+                    return Err(msg);
+                }
+                (s.id.clone(), agent)
+            }
             None => return Err("No hay ninguna sesión seleccionada.".into()),
         };
         if !valid_id(&id) {
@@ -558,10 +570,8 @@ mod tests {
             id,
             "la 3.ª fila de la lista visible (AC2)"
         );
-        assert_eq!(
-            crate::recover::launch_line("claude", false, &args),
-            format!("exec claude --resume {id}")
-        );
+        assert!(crate::recover::launch_line("claude", false, &args)
+            .contains(&format!("claude --resume {id} ||")));
         let mut h = Model::new();
         h.loaded(Page {
             sessions: vec![TranscriptSession {
@@ -574,6 +584,16 @@ mod tests {
         assert!(h.resume_selected(0).is_err());
         assert!(h.notice.is_some());
         assert!(Model::new().resume_selected(0).is_err());
+    }
+
+    #[test]
+    fn proveedor_desconocido_no_se_reanuda_como_claude() {
+        let mut m = Model::new();
+        let mut p = page(1);
+        p.sessions[0].agent = Some("desconocido".into());
+        m.loaded(p);
+        assert!(m.resume_selected(0).is_err());
+        assert!(m.notice.is_some());
     }
 
     #[test]
@@ -711,6 +731,8 @@ mod tests {
         for bad in [
             "abc'; rm -rf ~",
             "../x",
+            "--last",
+            "-c",
             "",
             "a b",
             "a/b",

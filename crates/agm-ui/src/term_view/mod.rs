@@ -70,6 +70,8 @@ pub type Opener =
 
 pub struct TermConfig {
     pub open: Opener,
+    /// `Some` al reanudar un agente. El valor distingue si hay un ID válido.
+    pub resume_attempt: Option<bool>,
     pub t_main: Instant,
     pub log: Arc<dyn Fn(String) + Send + Sync>,
     #[cfg(feature = "test-hooks")]
@@ -190,6 +192,7 @@ pub struct TermView {
     cancel_copy: Option<Arc<dyn Fn() + Send + Sync>>,
     is_dead: Option<DeadProbe>,
     nonce: String,
+    resume_attempt: Option<bool>,
     /// Detección del panel muerto (máquina pura de `agm-core`: consultas puntuales, sin sondeo).
     watch: agm_core::empty::DeadWatch,
     /// Se envió una orden (Enter) y aún no se programó la comprobación diferida; ver `arm_probe`.
@@ -384,6 +387,7 @@ impl TermView {
             cancel_copy: cfg.cancel_copy.clone(),
             is_dead: cfg.is_dead.clone(),
             nonce: cfg.nonce.clone(),
+            resume_attempt: cfg.resume_attempt,
             watch: Default::default(),
             input_tx: None,
             probe_active: false,
@@ -484,12 +488,23 @@ impl TermView {
         self.watch.dead
     }
 
-    /// Se pidió `respawn-pane`: se oculta la banda y se espera a que tmux borre su línea.
-    pub(crate) fn begin_respawn(&mut self, nonce: String, cx: &mut Context<Self>) {
+    /// Se pidió `respawn-pane`: esperar la respuesta de tmux con una marca nueva.
+    pub(crate) fn begin_respawn(&mut self, nonce: String, resume: bool, cx: &mut Context<Self>) {
         self.nonce = nonce;
+        self.resume_attempt = resume.then_some(true);
         self.watch.begin_respawn();
         self.ended = None;
         cx.notify();
+    }
+
+    pub(crate) fn finish_respawn(&mut self, ok: bool, cx: &mut Context<Self>) {
+        let step = self.watch.finish_respawn(ok, Instant::now());
+        if ok {
+            self.run_step(step, None, cx);
+        } else {
+            self.ended = Some("No se pudo reiniciar el proceso en tmux.".into());
+            cx.notify();
+        }
     }
 
     /// Mira la línea con la marca única de este lanzamiento que tmux dibuja al pie de un panel muerto (solo 2 filas; sin
@@ -517,9 +532,13 @@ impl TermView {
         match step {
             Step::Idle => {}
             Step::RecheckAfter(wait) => {
+                let nonce = self.nonce.clone();
                 cx.spawn(async move |this, cx| {
                     cx.background_executor().timer(wait).await;
                     let _ = this.update(cx, |v, cx| {
+                        if v.nonce != nonce {
+                            return;
+                        }
                         v.watch.recheck_fired();
                         v.check_dead(cx);
                     });
@@ -527,9 +546,14 @@ impl TermView {
                 .detach();
             }
             Step::Query => {
+                let nonce = self.nonce.clone();
                 cx.spawn(async move |this, cx| {
                     let r = cx.background_executor().spawn(async move { f() }).await;
-                    let _ = this.update(cx, |v, cx| v.dead_result(r, found, cx));
+                    let _ = this.update(cx, |v, cx| {
+                        if v.nonce == nonce {
+                            v.dead_result(r, found, cx);
+                        }
+                    });
                 })
                 .detach();
             }
@@ -576,7 +600,11 @@ impl TermView {
         let res = self.watch.result(r, found);
         match res.outcome {
             Outcome::Died(code) => {
-                self.ended = Some(agm_core::empty::dead_message(code));
+                self.ended = Some(agm_core::empty::ended_message(code, self.resume_attempt));
+                #[cfg(feature = "test-hooks")]
+                if let Some(message) = &self.ended {
+                    self.log(format!("pty: banda de sesión terminada · {message}"));
+                }
                 self.log(format!(
                     "pty: proceso del panel terminado (código {code:?}); tmux conserva la salida"
                 ));
@@ -588,9 +616,13 @@ impl TermView {
             Outcome::None => {}
         }
         if let Some(wait) = res.retry_after {
+            let nonce = self.nonce.clone();
             cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(wait).await;
                 let _ = this.update(cx, |v, cx| {
+                    if v.nonce != nonce {
+                        return;
+                    }
                     v.watch.retry_fired();
                     let step = v.watch.query(Instant::now());
                     v.run_step(step, found, cx);

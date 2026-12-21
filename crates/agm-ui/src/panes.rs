@@ -17,6 +17,8 @@ pub struct Pane {
     pub started: bool,
     pub session: String,
     pub kind: PaneKind,
+    /// Referencia de este panel, independiente del foco y de la sesión principal de la pestaña.
+    pub conversation_id: Option<String>,
     /// Story 115 (FR-91, S222): nombre y número que el usuario dio a la fila de la lista (solo etiqueta; la sesión no cambia).
     pub label: Option<String>,
     pub num: Option<u32>,
@@ -41,6 +43,7 @@ impl TabPanes {
                 started: false,
                 session: session.to_string(),
                 kind: kind_of(cmd),
+                conversation_id: None,
                 label: None,
                 num: None,
             },
@@ -66,15 +69,7 @@ impl TabPanes {
         {
             let mut panes = HashMap::new();
             for p in &l.panes {
-                let kind = pane_kind_from_str(&p.kind);
-                let pane_tab = Tab {
-                    session: p.session.clone(),
-                    cmd: cmd_for(kind, claude_cmd),
-                    layout: None,
-                    file: None,
-                    first_args: Vec::new(), // S328: nunca se hereda
-                    ..tab.clone()
-                };
+                let (kind, pane_tab) = restore_pane(tab, p, claude_cmd);
                 panes.insert(
                     p.id,
                     Pane {
@@ -82,6 +77,10 @@ impl TabPanes {
                         started: false,
                         session: p.session.clone(),
                         kind,
+                        conversation_id: p
+                            .conversation_id
+                            .clone()
+                            .filter(|_| !pane_tab.first_args.is_empty()),
                         label: p.label.clone(),
                         num: p.num,
                     },
@@ -132,6 +131,7 @@ impl TabPanes {
                     started: false,
                     session: pp.session,
                     kind: pp.kind,
+                    conversation_id: None,
                     label: pp.label,
                     num: pp.num,
                 },
@@ -172,14 +172,8 @@ impl TabPanes {
                 self.panes.get(&id).map(|p| PaneState {
                     id,
                     session: p.session.clone(),
-                    kind: match p.kind {
-                        PaneKind::Bash => "bash",
-                        PaneKind::Antigravity => "antigravity",
-                        PaneKind::Codex => "codex",
-                        PaneKind::OpenCode => "opencode",
-                        PaneKind::Claude => "claude",
-                    }
-                    .into(),
+                    kind: p.kind.agent().map_or("bash", |agent| agent.id()).into(),
+                    conversation_id: p.conversation_id.clone(),
                     label: p.label.clone(),
                     num: p.num,
                 })
@@ -232,13 +226,26 @@ impl TabPanes {
 
 /// Tipo de panel desde su representación en `PaneState.kind`.
 pub fn pane_kind_from_str(s: &str) -> PaneKind {
-    match s {
-        "bash" => PaneKind::Bash,
-        "antigravity" => PaneKind::Antigravity,
-        "codex" => PaneKind::Codex,
-        "opencode" => PaneKind::OpenCode,
-        _ => PaneKind::Claude,
-    }
+    PaneKind::from_name(s).unwrap_or(PaneKind::Claude)
+}
+
+/// Restauración de una pestaña guardada o desacoplada. Los argumentos proceden
+/// exclusivamente del ID de esta hoja, incluso si la pestaña cambió de sesión principal.
+fn restore_pane(tab: &Tab, pane: &PaneState, claude_cmd: &str) -> (PaneKind, Tab) {
+    let kind = PaneKind::from_name(&pane.kind);
+    let first_args = kind
+        .and_then(|k| k.resume_args(pane.conversation_id.as_deref()?))
+        .unwrap_or_default();
+    let kind = kind.unwrap_or(PaneKind::Claude);
+    let launch = Tab {
+        session: pane.session.clone(),
+        cmd: cmd_for(kind, claude_cmd),
+        layout: None,
+        file: None,
+        first_args,
+        ..tab.clone()
+    };
+    (kind, launch)
 }
 
 /// Primera sesión `<slug>-<n>` que NO está en `used` ni existe en `live` (S333: al aplicar una plantilla de layout
@@ -330,15 +337,6 @@ pub fn kind_of(cmd: &str) -> PaneKind {
     }
 }
 
-/// Story 154 (S328): argumentos del primer arranque que lleva el panel nuevo: solo agentes (`claude`/`agy`/`codex`/`opencode`) los reciben (un shell nunca).
-pub fn first_args_for(kind: PaneKind, args: Vec<String>) -> Vec<String> {
-    if kind.is_agent() {
-        args
-    } else {
-        Vec::new()
-    }
-}
-
 /// Comando de un panel: `bash`, `agy`, `codex`, `opencode`, o el comando de Claude de `WorkspaceConfig.cmd` (`claude` por defecto; story 40, S62).
 pub fn cmd_for(kind: PaneKind, claude_cmd: &str) -> String {
     match kind {
@@ -347,10 +345,10 @@ pub fn cmd_for(kind: PaneKind, claude_cmd: &str) -> String {
         PaneKind::Codex => "codex".into(),
         PaneKind::OpenCode => "opencode".into(),
         PaneKind::Claude => {
-            if kind_of(claude_cmd) == PaneKind::Bash {
-                "claude".into()
-            } else {
+            if agm_core::recover::is_claude_cmd(claude_cmd) {
                 claude_cmd.to_string()
+            } else {
+                "claude".into()
             }
         }
     }
@@ -499,49 +497,28 @@ fn leaf(
     let view = tp.panes.get(&id).map(|p| p.view.clone());
     // Story 24: «Iniciar sesión» del estado vacío de un panel sin sesión recrea este panel.
     if let Some(v) = &view {
-        let resume = cx.listener(move |this, _: &(), w, cx| this.restart_pane(id, true, w, cx));
-        let fresh = cx.listener(move |this, _: &(), w, cx| this.restart_pane(id, false, w, cx));
-        let bash = tp.panes.get(&id).map(|p| p.kind) == Some(PaneKind::Bash);
-        // Panel de agente: «Continuar conversación» (`--continue`, primaria) y «Nueva conversación»; bash: iniciar o abrir agente.
-        let claude_here = cx.listener(move |this, _: &(), w, cx| this.open_claude_here(w, cx));
-        let agy_here = cx.listener(move |this, _: &(), w, cx| this.open_antigravity_here(w, cx));
-        let codex_here = cx.listener(move |this, _: &(), w, cx| this.open_codex_here(w, cx));
-        let opencode_here = cx.listener(move |this, _: &(), w, cx| this.open_opencode_here(w, cx));
-        let acts = if bash {
-            vec![
-                crate::empty_state::BandAction::new(
-                    agm_core::empty::START,
-                    std::rc::Rc::new(move |w, app| fresh(&(), w, app)),
-                ),
-                crate::empty_state::BandAction::new(
-                    agm_core::empty::CLAUDE_HERE,
-                    std::rc::Rc::new(move |w, app| claude_here(&(), w, app)),
-                ),
-                crate::empty_state::BandAction::new(
-                    agm_core::empty::ANTIGRAVITY_HERE,
-                    std::rc::Rc::new(move |w, app| agy_here(&(), w, app)),
-                ),
-                crate::empty_state::BandAction::new(
-                    agm_core::empty::CODEX_HERE,
-                    std::rc::Rc::new(move |w, app| codex_here(&(), w, app)),
-                ),
-                crate::empty_state::BandAction::new(
-                    agm_core::empty::OPENCODE_HERE,
-                    std::rc::Rc::new(move |w, app| opencode_here(&(), w, app)),
-                ),
-            ]
-        } else {
-            vec![
-                crate::empty_state::BandAction::new(
-                    agm_core::empty::CONTINUE,
-                    std::rc::Rc::new(move |w, app| resume(&(), w, app)),
-                ),
-                crate::empty_state::BandAction::new(
-                    agm_core::empty::NEW_CHAT,
-                    std::rc::Rc::new(move |w, app| fresh(&(), w, app)),
-                ),
-            ]
-        };
+        use agm_core::empty;
+        let pane = &tp.panes[&id];
+        let acts =
+            empty::session_actions(pane.kind == PaneKind::Bash, pane.conversation_id.is_some())
+                .iter()
+                .map(|&label| {
+                    let run = cx.listener(move |this, _: &(), w, cx| match label {
+                        empty::CONTINUE => this.restart_pane(id, true, w, cx),
+                        empty::HISTORY => this.open_history(w, cx),
+                        empty::NEW_CHAT | empty::START => this.restart_pane(id, false, w, cx),
+                        empty::CLAUDE_HERE => this.open_claude_here(w, cx),
+                        empty::ANTIGRAVITY_HERE => this.open_antigravity_here(w, cx),
+                        empty::CODEX_HERE => this.open_codex_here(w, cx),
+                        empty::OPENCODE_HERE => this.open_opencode_here(w, cx),
+                        _ => unreachable!("acción de panel desconocida"),
+                    });
+                    crate::empty_state::BandAction::new(
+                        label,
+                        std::rc::Rc::new(move |w, app| run(&(), w, app)),
+                    )
+                })
+                .collect();
         // Story 52: «Recuperar» de la banda de modo copia de este panel.
         let recover =
             cx.listener(move |this, _: &(), w, cx| this.recover_terminal(Some(id), w, cx));
@@ -718,16 +695,46 @@ fn node(
 
 #[cfg(test)]
 mod tests {
-    use super::{cmd_for, first_args_for, kind_of, PaneKind, SHELL_CMD};
+    use super::{cmd_for, kind_of, restore_pane, PaneKind, SHELL_CMD};
 
     #[test]
-    fn first_args_solo_en_paneles_claude() {
-        let a = vec!["--resume".to_string(), "abc-1".to_string()];
-        assert_eq!(first_args_for(PaneKind::Claude, a.clone()), a);
-        assert_eq!(first_args_for(PaneKind::Antigravity, a.clone()), a);
-        assert_eq!(first_args_for(PaneKind::Codex, a.clone()), a);
-        assert_eq!(first_args_for(PaneKind::OpenCode, a.clone()), a);
-        assert!(first_args_for(PaneKind::Bash, a).is_empty());
+    fn restaurar_no_hereda_argumentos_ni_cruza_proveedores() {
+        let tab = super::Tab {
+            session: "p-2".into(),
+            cwd: "/p".into(),
+            first_args: vec!["--resume".into(), "otro".into()],
+            ..Default::default()
+        };
+        for (kind, cmd, arg) in [
+            ("claude", "claude", "--resume"),
+            ("antigravity", "agy", "--resume"),
+            ("codex", "codex", "resume"),
+            ("opencode", "opencode", "--session"),
+        ] {
+            let mut pane = super::PaneState {
+                kind: kind.into(),
+                session: "p-1".into(),
+                conversation_id: Some("ses-A".into()),
+                ..Default::default()
+            };
+            for config in ["agy", "codex", "otro-comando"] {
+                let (_, launch) = restore_pane(&tab, &pane, config);
+                assert_eq!(launch.cwd, tab.cwd);
+                assert_eq!(launch.session, "p-1");
+                assert_eq!(launch.cmd, cmd);
+                assert_eq!(launch.first_args, [arg, "ses-A"]);
+            }
+            pane.conversation_id = None;
+            assert!(restore_pane(&tab, &pane, "agy").1.first_args.is_empty());
+        }
+        for kind in ["bash", "desconocido"] {
+            let pane = super::PaneState {
+                kind: kind.into(),
+                conversation_id: Some("ses-A".into()),
+                ..Default::default()
+            };
+            assert!(restore_pane(&tab, &pane, "agy").1.first_args.is_empty());
+        }
     }
 
     #[test]
@@ -793,6 +800,7 @@ mod tests {
                 id: 0,
                 session: "orig-0".into(),
                 kind: "bash".into(),
+                conversation_id: None,
                 label: Some("dev".into()),
                 num: None,
             },
@@ -800,6 +808,7 @@ mod tests {
                 id: 1,
                 session: "orig-1".into(),
                 kind: "claude".into(),
+                conversation_id: Some("ses-A".into()),
                 label: None,
                 num: None,
             },
@@ -807,6 +816,7 @@ mod tests {
                 id: 2,
                 session: "orig-2".into(),
                 kind: "bash".into(),
+                conversation_id: None,
                 label: None,
                 num: Some(3),
             },

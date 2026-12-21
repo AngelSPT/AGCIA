@@ -175,6 +175,7 @@ mod tests {
             cwd: "/mnt/c/x/demo".into(),
             name: None,
             state: st,
+            turn: Default::default(),
             since_ms: 1,
             pending: None,
             external: false,

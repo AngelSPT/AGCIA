@@ -9,6 +9,8 @@
 //! - Orden y duplicados: cada evento lleva el `seq` monótono del helper; para una sesión se descarta todo `seq` menor o
 //!   igual al último visto (duplicados y llegadas fuera de orden). [`SessionBook::on_connect`] reinicia esa memoria
 //!   (el `seq` vuelve a 1 cuando arranca otro helper) y pide reconciliar.
+//! - [`TurnEvidence`] permite a la cola observar un fin de turno aunque el panel siga en `Done`. Un turno ya cerrado
+//!   con identificador explícito no vuelve a abrirse, cerrarse ni reclamar atención aunque el helper asigne otro `seq`.
 //! - [`SessionBook::take_changed`] entrega el [`Snapshot`] que viaja en `monitor::Event::Sessions` solo cuando algo
 //!   visible cambió (incremental); la UI no interpreta hooks.
 //!
@@ -22,7 +24,7 @@
 //! | `PermissionRequest` | -> `WaitingPermission`, `pending = {tool, resumen, seq}` |
 //! | `PostToolUse`/`PostToolUseFailure` | misma llamada que el pendiente: limpia y vuelve a `Working`; sin pendiente: `Unknown` -> `Working`, el resto = |
 //! | `Notification idle_prompt` | = (decisión S44: tras un `Stop` la sesión sigue `Done`; solo actualiza `last_event`) |
-//! | `Notification` `*input*`/`*elicitation*` | `Working`/`Done`/`Unknown`/`WaitingInput` -> `WaitingInput` |
+//! | `Notification` de solicitud de entrada | `Working`/`Done`/`Unknown`/`WaitingInput` -> `WaitingInput` |
 //! | `Notification permission_prompt` y demás | = (el `PermissionRequest` es la señal autoritativa; la notificación puede llegar tras la respuesta) |
 //! | `Stop` | -> `Done`, limpia `pending` y `detail` |
 //! | `StopFailure` | -> `Error` (`detail` = mensaje), limpia `pending` |
@@ -43,10 +45,11 @@
 //! Política de sondeo «por eventos» (S51): ver [`SessionBook::reconcile_due`]. Con el Panel visible y una sesión `Working`/`WaitingPermission`
 //! la reconciliación se pide cada 30 s; con el Panel oculto y en reposo, nunca.
 use crate::agents::{fg_agent_session, FG_SESSION_PREFIX};
-use crate::claude::{AgentId, AgentSession, AgentState, Kind, NotificationKind, Parsed};
+use crate::claude::{AgentId, AgentSession, AgentState, Kind, Parsed};
 use crate::model::to_wsl;
 use crate::sessions::PaneProc;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// Una sesión `Ended` se purga a los 10 minutos de terminar.
@@ -67,6 +70,9 @@ pub const PERMISSION_WAIT_MS: u64 = 55_000;
 pub const PERMISSION_STALE_MS: u64 = 120_000;
 /// `detail` de una sesión degradada por [`PERMISSION_STALE_MS`] (la UI lo muestra junto al estado).
 pub const STALE_DETAIL: &str = "sin confirmar";
+/// Cota por sesión. Al agotarla se sigue pintando el estado y las entregas requieren revisión.
+const MAX_CLOSED_TURNS: usize = 4096;
+const MAX_CLOSED_REQUESTS: usize = 4096;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SessionState {
@@ -81,6 +87,10 @@ pub enum SessionState {
 }
 
 impl SessionState {
+    /// Prioridad común para el indicador del Panel, los avisos y el recorrido de pendientes.
+    pub(crate) const ATTENTION: [Self; 3] =
+        [Self::WaitingPermission, Self::Error, Self::WaitingInput];
+
     /// Urgencia para el estado del proyecto: permiso > error > espera > trabajando > (desconocido) > terminado.
     pub fn rank(self) -> u8 {
         match self {
@@ -208,7 +218,13 @@ pub struct Session {
     /// Story 152: el último refresco falló (`busy`/timeout/ilegible) y `ctx_tokens` es el último valor válido, ya antiguo.
     pub ctx_stale: bool,
     last_seq: u64,
+    turn: TurnEvidence,
+    /// Huellas de turnos cerrados. Duran lo que la sesión, incluso si el helper se reconecta.
+    closed_turns: HashSet<[u8; 32]>,
     pending_key: Option<String>,
+    /// Identificadores explícitos de preguntas y permisos. Nunca se compara la entrada de la herramienta.
+    request_id: Option<[u8; 32]>,
+    closed_requests: HashSet<[u8; 32]>,
     /// El estado actual (`WaitingInput`) lo fijó el listado de agentes (`waitingFor`), no un hook: solo el listado puede
     /// sacarlo de ahí cuando el usuario lo resuelve en el TUI sin que Claude emita hook (Esc en `AskUserQuestion`).
     from_listing: bool,
@@ -227,7 +243,75 @@ pub struct ProjectRoot {
     pub path: String,
 }
 
-/// Lo que la UI pinta de una sesión (sin internos del modelo).
+/// Último inicio o fin de turno observado en los hooks. No se persiste ni contiene texto de la conversación.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TurnEvidence {
+    /// La secuencia solo es comparable dentro de la misma conexión al helper.
+    pub epoch: u64,
+    /// Cero si aún no hay un evento ordenable. No avanza con herramientas ni con la reconciliación.
+    pub seq: u64,
+    pub started: bool,
+    pub turn_id: Option<[u8; 32]>,
+    pub prompt: Option<[u8; 32]>,
+}
+
+/// Mismos saltos de línea que en el envío por PTY, sin el Intro final.
+pub fn prompt_hash(text: &str) -> [u8; 32] {
+    let text = text.trim_end_matches(['\r', '\n']);
+    if text.contains('\r') {
+        Sha256::digest(text.replace("\r\n", "\n").replace('\r', "\n")).into()
+    } else {
+        Sha256::digest(text).into()
+    }
+}
+
+impl TurnEvidence {
+    fn turn_key(p: &Parsed) -> Option<[u8; 32]> {
+        p.turn_id().map(|id| Sha256::digest(id).into())
+    }
+
+    fn from_hook(p: &Parsed, epoch: u64) -> Option<Self> {
+        let started = match p.kind {
+            // OpenCode también llama UserPromptSubmit a busy, retry y permission.replied.
+            Kind::UserPromptSubmit if p.agent != AgentId::OpenCode => true,
+            Kind::Stop | Kind::StopFailure => false,
+            _ => return None,
+        };
+        Some(Self {
+            epoch,
+            seq: p.seq,
+            started,
+            turn_id: Self::turn_key(p),
+            prompt: p.input.prompt.as_deref().map(prompt_hash),
+        })
+    }
+}
+
+fn request_key(p: &Parsed) -> Option<[u8; 32]> {
+    let id = match p.agent {
+        AgentId::OpenCode => crate::opencode::permission_id(p)?,
+        _ => p.input.tool_use_id.as_deref()?,
+    };
+    (!id.is_empty()).then(|| Sha256::digest(id).into())
+}
+
+/// Solo señales que piden entrada. El reposo y avisos como `input_submitted` no son preguntas.
+fn asks_for_input(p: &Parsed) -> bool {
+    matches!(
+        p.input.notification_type.as_deref(),
+        Some(
+            "input"
+                | "input_needed"
+                | "input_required"
+                | "needs_input"
+                | "input_prompt"
+                | "elicitation"
+                | "elicitation_dialog"
+        )
+    )
+}
+
+/// Lo que la UI pinta de una sesión y la evidencia de turno que consume la cola.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SessionView {
     pub session_id: String,
@@ -235,13 +319,14 @@ pub struct SessionView {
     pub cwd: String,
     pub name: Option<String>,
     pub state: SessionState,
+    pub turn: TurnEvidence,
     pub since_ms: u64,
     pub pending: Option<Pending>,
     pub external: bool,
     pub source: Source,
     pub permission_mode: Option<String>,
     pub detail: Option<String>,
-    /// Pid del proceso `claude` según el listado de agentes (casa la sesión con su panel de tmux, story 30 / QA 29 D5).
+    /// PID asociado a esta conversación, proveedor y carpeta. La UI vuelve a comprobarlo en tmux.
     pub pid: Option<u32>,
     /// Story 151 (FR-104): tokens de contexto y ventana (`None` = «n/d»). El coste es siempre «n/d» (S326: no existe en los datos).
     pub ctx_tokens: Option<u64>,
@@ -262,6 +347,11 @@ pub struct ProjectView {
 }
 
 impl SessionView {
+    /// Una pregunta requiere una señal explícita del proveedor. El reposo se representa como `Done`.
+    pub fn needs_attention(&self) -> bool {
+        SessionState::ATTENTION.contains(&self.state)
+    }
+
     /// Porcentaje de la ventana ocupado (0..=100+); `None` sin tokens o sin ventana.
     pub fn ctx_percent(&self) -> Option<u32> {
         let (t, w) = (self.ctx_tokens?, self.ctx_window?);
@@ -313,6 +403,31 @@ impl Snapshot {
             .iter()
             .flat_map(|p| p.live())
             .chain(self.external.iter().filter(|s| s.is_live()))
+    }
+
+    /// Una fila por sesión, sin historial de eventos. A igual prioridad se conserva el orden
+    /// de pestañas y, dentro de cada una, la antigüedad y el ID. Las externas van al final de cada grupo.
+    pub fn attention(&self) -> impl Iterator<Item = &SessionView> {
+        SessionState::ATTENTION
+            .into_iter()
+            .flat_map(move |state| self.live().filter(move |s| s.state == state))
+    }
+
+    /// Recorrido circular por identidad. Si la última sesión se resolvió o ya no existe,
+    /// vuelve a la primera pendiente. La UI debe verificar el destino antes de cambiar el foco.
+    pub fn next_attention(&self, after: Option<(AgentId, &str)>) -> Option<&SessionView> {
+        let mut candidates = self.attention();
+        let first = candidates.next()?;
+        if let Some(key) = after {
+            let mut previous = first;
+            for current in candidates {
+                if (previous.agent, previous.session_id.as_str()) == key {
+                    return Some(current);
+                }
+                previous = current;
+            }
+        }
+        Some(first)
     }
     /// Recuento de sesiones vivas en un estado (p. ej. «1 esperando permiso»); `Ended` nunca cuenta.
     pub fn count(&self, st: SessionState) -> usize {
@@ -369,6 +484,7 @@ pub struct SessionBook {
     projects: Vec<ProjectRoot>,
     sessions: BTreeMap<String, Session>,
     last_global_seq: Option<u64>,
+    hook_epoch: u64,
     gap: bool,
     want_reconcile: bool,
     last_reconcile_ms: Option<u64>,
@@ -407,6 +523,12 @@ fn collapse_dots(p: &str) -> String {
 
 fn within(key: &str, root: &str) -> bool {
     root == "/" || key == root || key.strip_prefix(root).is_some_and(|r| r.starts_with('/'))
+}
+
+/// Comprueba la pertenencia a una raíz concreta con las mismas reglas léxicas que el Panel.
+/// Si dos pestañas comparten raíz, ambas coinciden y hay que resolver la sesión por identidad.
+pub fn in_project(cwd: &str, root: &str) -> bool {
+    matches!((path_key(cwd), path_key(root)), (Some(cwd), Some(root)) if within(&cwd, &root))
 }
 
 fn clip(s: &str) -> String {
@@ -450,7 +572,7 @@ fn summarize(tool: &str, input: Option<&Value>) -> String {
 }
 
 impl Session {
-    fn new(id: &str, cwd: &str, now: u64) -> Self {
+    fn new(id: &str, cwd: &str, now: u64, epoch: u64) -> Self {
         Session {
             session_id: id.to_string(),
             agent: AgentId::Claude,
@@ -476,7 +598,14 @@ impl Session {
             explicit_window: None,
             ctx_stale: false,
             last_seq: 0,
+            turn: TurnEvidence {
+                epoch,
+                ..Default::default()
+            },
+            closed_turns: HashSet::new(),
             pending_key: None,
+            request_id: None,
+            closed_requests: HashSet::new(),
             from_listing: false,
             stale: false,
             events: 0,
@@ -489,6 +618,7 @@ impl Session {
     }
     fn enter(&mut self, st: SessionState, now: u64) {
         if self.state != st {
+            self.set_request(None);
             self.state = st;
             self.since_ms = now;
             if st != SessionState::Unknown && self.detail.as_deref() == Some(STALE_DETAIL) {
@@ -499,17 +629,71 @@ impl Session {
             self.end_cause = None;
         }
     }
+    fn set_request(&mut self, id: Option<[u8; 32]>) {
+        if id != self.request_id {
+            self.remember_closed(self.request_id);
+        }
+        self.request_id = id;
+    }
+    fn remember_closed(&mut self, id: Option<[u8; 32]>) {
+        if self.closed_requests.len() < MAX_CLOSED_REQUESTS {
+            self.closed_requests.extend(id);
+        }
+    }
     fn clear_pending(&mut self) {
         self.pending = None;
         self.pending_key = None;
     }
+    fn stale_turn(&self, next: TurnEvidence) -> bool {
+        let Some(id) = next.turn_id else {
+            return false;
+        };
+        if self.closed_turns.contains(&id) {
+            return true;
+        }
+        // Si hay un turno abierto, ignorar otro inicio del mismo y los cierres ajenos.
+        self.turn.started
+            && self.turn.turn_id.is_some_and(
+                |open| {
+                    if next.started {
+                        open == id
+                    } else {
+                        open != id
+                    }
+                },
+            )
+    }
+    fn record_turn(&mut self, next: TurnEvidence) {
+        if self.closed_turns.len() < MAX_CLOSED_TURNS {
+            if self.turn.started {
+                self.closed_turns.extend(self.turn.turn_id);
+            }
+            if !next.started {
+                self.closed_turns.extend(next.turn_id);
+            }
+        }
+        self.turn = next;
+    }
     fn view(&self) -> SessionView {
+        // No expulsar identificadores ni dar por nuevo un turno que ya no podemos distinguir.
+        // Cambiar de época invalida también el recibo que estuviera en curso al llegar al límite.
+        let turn = if self.closed_turns.len() >= MAX_CLOSED_TURNS {
+            TurnEvidence {
+                epoch: u64::MAX,
+                prompt: None,
+                turn_id: None,
+                ..self.turn
+            }
+        } else {
+            self.turn
+        };
         SessionView {
             session_id: self.session_id.clone(),
             agent: self.agent,
             cwd: self.cwd.clone(),
             name: self.name.clone(),
             state: self.state,
+            turn,
             since_ms: self.since_ms,
             pending: self.pending.clone(),
             external: self.project.is_none(),
@@ -610,10 +794,16 @@ impl SessionBook {
     /// reconciliar de inmediato.
     pub fn on_connect(&mut self) {
         self.last_global_seq = None;
+        self.hook_epoch += 1;
         self.gap = false;
         self.want_reconcile = true;
         for s in self.sessions.values_mut() {
             s.last_seq = 0;
+            s.turn.epoch = self.hook_epoch;
+            s.turn.seq = 0;
+            if s.agent == AgentId::Codex {
+                s.pid = None;
+            }
         }
         self.invalidate_pending();
     }
@@ -622,33 +812,102 @@ impl SessionBook {
     /// orden, evento desconocido de una sesión no vista, o tardío tras `SessionEnd`).
     pub fn apply_hook(&mut self, p: &Parsed, now: u64) -> bool {
         let id = p.input.session_id.trim().to_string();
+        if p.agent == AgentId::Codex && p.input.codex_pid.is_none() {
+            // Un aviso sin origen verificable invalida también cualquier otro hilo citado por
+            // alias contradictorios. Ninguno puede conservar una asociación de un aviso anterior.
+            for claimed in agm_proto::CODEX_SESSION_FIELDS
+                .iter()
+                .filter_map(|key| p.raw.get(*key)?.as_str())
+                .chain(std::iter::once(id.as_str()))
+            {
+                if let Some(s) = self
+                    .sessions
+                    .get_mut(claimed)
+                    .filter(|s| s.agent == AgentId::Codex)
+                {
+                    s.pid = None;
+                }
+            }
+        }
         if id.is_empty() {
             self.dropped += 1;
             return false;
         }
         if p.seq != 0 {
-            if self.last_global_seq.is_some_and(|l| p.seq > l + 1) {
+            if self
+                .last_global_seq
+                .is_some_and(|l| p.seq > l.saturating_add(1))
+            {
                 self.gap = true; // hueco de eventos: reconciliar
             }
             self.last_global_seq = Some(self.last_global_seq.map_or(p.seq, |l| l.max(p.seq)));
         }
-        let existing = self.sessions.get(&id);
+        let next = TurnEvidence::from_hook(p, self.hook_epoch);
+        let request = request_key(p);
+        let permission_reply =
+            p.agent == AgentId::OpenCode && p.kind == Kind::UserPromptSubmit && request.is_some();
+        let existing = self.sessions.get_mut(&id);
+        let is_new = existing.as_ref().is_none_or(|s| s.agent != p.agent);
         if let Some(s) = existing {
+            if p.agent == AgentId::Codex
+                && s.agent == p.agent
+                && (p.input.codex_pid != s.pid || p.input.cwd != s.cwd)
+            {
+                s.pid = None;
+            }
             if p.seq != 0 && p.seq <= s.last_seq {
                 return false; // duplicado o fuera de orden
             }
+            // Un permiso o pregunta puede volver a llegar después del fin, incluso tras reconectar.
+            let stale_request = (p.kind == Kind::PermissionRequest
+                || p.kind == Kind::Notification && asks_for_input(p))
+                && (TurnEvidence::turn_key(p).is_some_and(|id| s.closed_turns.contains(&id))
+                    || request.is_some_and(|id| s.closed_requests.contains(&id)));
+            let stale_reply = permission_reply
+                && request.is_some_and(|id| {
+                    s.closed_requests.contains(&id) || s.request_id.is_some_and(|open| open != id)
+                });
+            if !is_new && stale_reply {
+                s.remember_closed(request);
+            }
+            if !is_new
+                && (stale_request || stale_reply || next.is_some_and(|turn| s.stale_turn(turn)))
+            {
+                s.last_seq = s.last_seq.max(p.seq);
+                return false;
+            }
             let revives = matches!(p.kind, Kind::SessionStart | Kind::UserPromptSubmit);
-            if s.state == SessionState::Ended && s.end_cause == Some(EndCause::Hook) && !revives {
+            if !is_new
+                && s.state == SessionState::Ended
+                && s.end_cause == Some(EndCause::Hook)
+                && !revives
+            {
                 return false; // evento tardío de una sesión ya terminada
             }
-        } else if matches!(p.kind, Kind::Unknown(_)) {
+        }
+        if is_new && matches!(p.kind, Kind::Unknown(_)) {
             return false;
         }
-        let is_new = existing.is_none();
         let mut s = self
             .sessions
             .remove(&id)
-            .unwrap_or_else(|| Session::new(&id, &p.input.cwd, now));
+            // El ID por sí solo no autoriza a heredar el estado ni los permisos de otro proveedor.
+            .filter(|s| s.agent == p.agent)
+            .unwrap_or_else(|| Session::new(&id, &p.input.cwd, now, self.hook_epoch));
+        if let Some(turn) = next {
+            s.record_turn(turn);
+        }
+        // Un id reutilizado o reanudado no demuestra que siga siendo el mismo proceso.
+        if s.agent != p.agent
+            || s.state == SessionState::Ended
+            || matches!(p.kind, Kind::SessionStart | Kind::SessionEnd)
+            || (!p.input.cwd.is_empty() && p.input.cwd != s.cwd)
+        {
+            s.pid = None;
+        }
+        if p.agent == AgentId::Codex && (is_new || s.agent == p.agent && s.cwd == p.input.cwd) {
+            s.pid = p.input.codex_pid;
+        }
         if !p.input.cwd.is_empty() && p.input.cwd != s.cwd {
             s.cwd = p.input.cwd.clone();
         }
@@ -709,6 +968,10 @@ impl SessionBook {
                 }
             }
             Kind::UserPromptSubmit => {
+                if permission_reply {
+                    // Al conectar, la respuesta puede ser la primera noticia de este permiso.
+                    s.remember_closed(request);
+                }
                 s.enter(St::Working, now);
                 s.clear_pending();
                 s.detail = None;
@@ -727,9 +990,15 @@ impl SessionBook {
                         s.clear_pending();
                         s.enter(St::Working, now);
                     }
-                } else if matches!(s.state, St::Unknown | St::WaitingPermission) {
-                    // `WaitingPermission` sin `pending` solo sale de la reconciliación (`waiting` sin datos): la herramienta
-                    // terminó, así que el diálogo ya no existe.
+                } else if matches!(s.state, St::Unknown | St::WaitingPermission)
+                    || (s.state == St::WaitingInput
+                        && matches!(
+                            p.input.tool_name.as_deref(),
+                            Some("ask_question" | "AskUserQuestion")
+                        )
+                        && (s.request_id.is_none() || s.request_id == request))
+                {
+                    // La herramienta terminó. El diálogo de permiso o de la pregunta correspondiente ya se cerró.
                     s.enter(St::Working, now);
                 }
             }
@@ -746,20 +1015,19 @@ impl SessionBook {
                 });
                 s.pending_key = p.call_key();
                 s.enter(St::WaitingPermission, now);
+                s.set_request(request);
             }
-            Kind::Notification => match p.notification_kind() {
-                // S44: `idle_prompt` llega ~60 s tras cada `Stop`; no es una petición al usuario: la sesión sigue `Done`.
-                NotificationKind::IdlePrompt => {}
-                NotificationKind::Other(t) if t.contains("input") || t.contains("elicitation") => {
-                    if matches!(
+            Kind::Notification
+                if asks_for_input(p)
+                    && matches!(
                         s.state,
                         St::Working | St::Done | St::Unknown | St::WaitingInput
-                    ) {
-                        s.enter(St::WaitingInput, now);
-                    }
-                }
-                _ => {}
-            },
+                    ) =>
+            {
+                s.enter(St::WaitingInput, now);
+                s.set_request(request);
+            }
+            Kind::Notification => {} // S44: idle_prompt no cambia el estado.
             Kind::Stop => {
                 s.enter(St::Done, now);
                 s.clear_pending();
@@ -1080,7 +1348,13 @@ impl SessionBook {
             else {
                 continue;
             };
-            seen.insert(id.to_string());
+            if !seen.insert(id.to_string()) {
+                // Dos entradas para el mismo id no identifican un proceso inequívoco.
+                if let Some(s) = self.sessions.get_mut(id) {
+                    s.pid = None;
+                }
+                continue;
+            }
             let input = a.waits_for_input();
             let declared = match a.state {
                 AgentState::Working => SessionState::Working,
@@ -1097,9 +1371,15 @@ impl SessionBook {
                 .filter(|t| !t.is_empty());
             match self.sessions.get_mut(id) {
                 Some(s) => {
+                    if s.source == Source::Hooks && (s.agent != a.agent || s.cwd != a.cwd) {
+                        s.pid = None;
+                        continue;
+                    }
                     s.last_seen_ms = now;
-                    if a.agent != AgentId::Claude || s.source == Source::Reconciled {
+                    if s.source == Source::Reconciled {
                         s.agent = a.agent;
+                        s.cwd.clone_from(&a.cwd);
+                        s.project = project;
                     }
                     if s.transcript.is_none() {
                         if let Some(t) = tp {
@@ -1110,7 +1390,11 @@ impl SessionBook {
                         }
                     }
                     s.name = a.name.clone().or(s.name.take());
-                    s.pid = a.pid.or(s.pid);
+                    if a.agent != AgentId::Codex {
+                        s.pid = a.pid;
+                    } else if s.source != Source::Hooks || s.pid != a.pid {
+                        s.pid = None;
+                    }
                     s.started_at_ms = a.started_at_ms.or(s.started_at_ms);
                     if s.state == SessionState::Ended && s.end_cause == Some(EndCause::Reconcile) {
                         s.enter(declared, now); // reapareció: no estaba muerta
@@ -1174,12 +1458,15 @@ impl SessionBook {
                     }
                 }
                 None => {
-                    let mut s = Session::new(id, &a.cwd, a.started_at_ms.unwrap_or(now));
+                    let mut s =
+                        Session::new(id, &a.cwd, a.started_at_ms.unwrap_or(now), self.hook_epoch);
                     s.agent = a.agent;
                     s.source = Source::Reconciled;
                     s.project = project;
                     s.name = a.name.clone();
-                    s.pid = a.pid;
+                    if a.agent != AgentId::Codex {
+                        s.pid = a.pid;
+                    }
                     s.started_at_ms = a.started_at_ms;
                     s.last_seen_ms = now;
                     s.state = declared;
@@ -1279,7 +1566,7 @@ impl SessionBook {
                     }
                 }
                 None => {
-                    let mut s = Session::new(&id, &cwd, now);
+                    let mut s = Session::new(&id, &cwd, now, self.hook_epoch);
                     s.agent = a.agent;
                     s.source = Source::Reconciled;
                     s.project = project;
@@ -1337,7 +1624,23 @@ impl SessionBook {
     }
 
     fn views(&self) -> (Vec<ProjectView>, Vec<SessionView>) {
-        let order = |a: &&Session, b: &&Session| {
+        // También cuentan sesiones ocultas y externas. Un mismo PID no identifica dos conversaciones.
+        let mut seen = HashSet::new();
+        let shared: HashSet<_> = self
+            .sessions
+            .values()
+            .filter(|s| s.state != SessionState::Ended)
+            .filter_map(|s| s.pid)
+            .filter(|pid| !seen.insert(*pid))
+            .collect();
+        let view = |s: &Session| {
+            let mut v = s.view();
+            if v.agent == AgentId::Codex && v.pid.is_some_and(|pid| shared.contains(&pid)) {
+                v.pid = None;
+            }
+            v
+        };
+        let order = |a: &SessionView, b: &SessionView| {
             b.state
                 .rank()
                 .cmp(&a.state.rank())
@@ -1348,10 +1651,14 @@ impl SessionBook {
             .projects
             .iter()
             .map(|r| {
-                let mut ss: Vec<&Session> = self
+                let mut ss: Vec<SessionView> = self
                     .sessions
                     .values()
-                    .filter(|s| !s.hidden() && s.project.as_deref() == Some(r.id.as_str()))
+                    .filter(|s| {
+                        !s.hidden()
+                            && s.project.as_deref() == Some(r.id.as_str())
+                    })
+                    .map(view)
                     .collect();
                 ss.sort_by(order);
                 let live = ss.iter().filter(|s| s.state != SessionState::Ended);
@@ -1362,17 +1669,21 @@ impl SessionBook {
                     id: r.id.clone(),
                     state: top,
                     since_ms,
-                    sessions: ss.iter().map(|s| s.view()).collect(),
+                    sessions: ss,
                 }
             })
             .collect();
-        let mut ext: Vec<&Session> = self
+        let mut ext: Vec<SessionView> = self
             .sessions
             .values()
-            .filter(|s| !s.hidden() && s.project.is_none())
+            .filter(|s| {
+                !s.hidden()
+                    && s.project.is_none()
+            })
+            .map(view)
             .collect();
         ext.sort_by(order);
-        (projects, ext.iter().map(|s| s.view()).collect())
+        (projects, ext)
     }
 
     /// Instantánea actual (sin consumirla ni avanzar `rev`).
@@ -1422,6 +1733,9 @@ mod tests {
     /// Evento a partir de un fixture real, con sesión y cwd forzados (los fixtures traen UUID/cwd de prueba).
     fn ev_cwd(seq: u64, fx: &str, sid: &str, cwd: &str) -> Parsed {
         let mut raw = fixture(fx);
+        // Estos escenarios mezclan capturas y reutilizan un fixture en distintos turnos. Las pruebas de
+        // correlación con prompt_id usan las parejas originales a través de ev_agent.
+        raw.as_object_mut().unwrap().remove("prompt_id");
         raw["session_id"] = sid.into();
         raw["cwd"] = cwd.into();
         let event = raw["hook_event_name"].as_str().unwrap().to_string();
@@ -1484,6 +1798,210 @@ mod tests {
     }
     fn st(b: &SessionBook, sid: &str) -> St {
         b.get(sid).unwrap().state
+    }
+
+    #[test]
+    fn atencion_recorre_solo_las_sesiones_pendientes_en_orden_circular() {
+        let mut b = book();
+        b.set_projects(vec![
+            ProjectRoot {
+                id: "p".into(),
+                path: "/home/a/p".into(),
+            },
+            ProjectRoot {
+                id: "q".into(),
+                path: "/home/a/q".into(),
+            },
+        ]);
+        let mut normal = ev(1, "UserPromptSubmit", "normal");
+        normal.input.prompt = Some("¿Permiso? Error. Necesito una respuesta".into());
+        b.apply_hook(&normal, T0);
+        b.apply_hook(&ev(2, "Stop", "ociosa"), T0);
+        b.apply_hook(&ev(3, "Notification.idle", "ociosa"), T0);
+        b.apply_hook(&ev(4, "SessionEnd", "fin"), T0);
+        assert!(b.snapshot().next_attention(None).is_none());
+
+        let permission = ev_cwd(5, "PermissionRequest.bash", "permiso", "/home/a/q");
+        assert!(b.apply_hook(&permission, T0));
+        assert!(!b.apply_hook(&permission, T0 + 1));
+        b.apply_hook(&notif_input(6, "pregunta"), T0 + 2);
+        b.apply_hook(&notif_input(7, "pregunta"), T0 + 3);
+        b.apply_hook(&ev(8, "StopFailure", "error"), T0 + 4);
+        b.apply_hook(&ev_cwd(9, "StopFailure", "externa", "/otra"), T0 + 5);
+        let snap = b.snapshot();
+        let ids = snap
+            .attention()
+            .map(|s| s.session_id.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(ids, ["permiso", "error", "externa", "pregunta"]);
+        assert_eq!(
+            snap.live().filter(|s| s.needs_attention()).count(),
+            ids.len()
+        );
+        let mut after = None;
+        for expected in ["permiso", "error", "externa", "pregunta", "permiso"] {
+            let s = snap.next_attention(after).unwrap();
+            assert_eq!(s.session_id, expected);
+            after = Some((s.agent, s.session_id.as_str()));
+        }
+        assert_eq!(
+            snap.next_attention(Some((AgentId::Gemini, "error")))
+                .unwrap()
+                .session_id,
+            "permiso"
+        );
+
+        assert!(b.decision_applied("permiso", permission.seq, T0 + 6));
+        assert!(!b.apply_hook(&permission, T0 + 7));
+        b.apply_hook(&ev(10, "UserPromptSubmit", "error"), T0 + 8);
+        b.dismiss("externa");
+        assert_eq!(
+            b.snapshot().next_attention(after).unwrap().session_id,
+            "pregunta"
+        );
+        b.apply_hook(&ev(11, "Stop", "pregunta"), T0 + 9);
+        assert!(b.snapshot().next_attention(None).is_none());
+    }
+
+    #[test]
+    fn atencion_no_reabre_un_turno_cerrado_con_otro_seq() {
+        let mut b = book();
+        let mut permission = ev_agent(
+            1,
+            "codex",
+            "notify",
+            "codex/notify.approval-requested",
+            "cx-1",
+        );
+        assert!(b.apply_hook(&permission, T0));
+        assert!(b.snapshot().next_attention(None).is_some());
+        assert!(b.apply_hook(&codex_done(2, "turn-2", "ok"), T0 + 1));
+        permission.seq = 3;
+        assert!(!b.apply_hook(&permission, T0 + 2));
+        assert!(b.snapshot().next_attention(None).is_none());
+
+        let mut question = notif_input(4, "s");
+        question.raw["prompt_id"] = "t".into();
+        assert!(b.apply_hook(&question, T0 + 3));
+        let mut done = ev(5, "Stop", "s");
+        done.raw["prompt_id"] = "t".into();
+        assert!(b.apply_hook(&done, T0 + 4));
+        b.on_connect();
+        question.seq = 1;
+        assert!(!b.apply_hook(&question, T0 + 5));
+        assert!(b.snapshot().next_attention(None).is_none());
+    }
+
+    #[test]
+    fn atencion_pregunta_observada_hasta_la_respuesta_de_su_llamada() {
+        let mut b = book();
+        let mut notice = notif_input(1, "s");
+        notice.input.notification_type = Some("input_submitted".into());
+        b.apply_hook(&notice, T0);
+        assert!(b.snapshot().next_attention(None).is_none());
+
+        let tool = |seq, event: &str, id: &str| {
+            crate::agents::parse(&HookEvent {
+                codex_pid: None,
+                seq,
+                event: event.into(),
+                session_id: "ag".into(),
+                cwd: "/home/a/p".into(),
+                transcript: None,
+                agent: Some("antigravity".into()),
+                raw: serde_json::json!({"toolCall":{"name":"ask_question","id":id}}),
+            })
+        };
+        b.apply_hook(&tool(2, "PreToolUse", "q"), T0 + 1);
+        b.apply_hook(&tool(3, "PostToolUse", "otra"), T0 + 2);
+        assert_eq!(
+            b.snapshot().next_attention(None).unwrap().agent,
+            AgentId::Antigravity
+        );
+        b.apply_hook(&tool(4, "PostToolUse", "q"), T0 + 3);
+        assert!(b.snapshot().next_attention(None).is_none());
+        b.apply_hook(&tool(5, "PreToolUse", "q"), T0 + 4);
+        assert!(b.snapshot().next_attention(None).is_none());
+        b.apply_hook(&tool(6, "PreToolUse", "q2"), T0 + 5);
+        assert_eq!(b.snapshot().attention().count(), 1);
+    }
+
+    #[test]
+    fn atencion_del_listado_se_actualiza_sin_necesitar_otro_hook() {
+        let mut b = book();
+        let mut question = agent("s", "/home/a/p", AgentState::Blocked);
+        question
+            .extra
+            .insert("waitingFor".into(), "input needed".into());
+        let list = Ok(vec![question.clone(), question]);
+        b.apply_agents(&list, T0);
+        b.apply_agents(&list, T0 + 1);
+        let snap = b.snapshot();
+        assert_eq!(snap.attention().count(), 1);
+        let s = snap.next_attention(None).unwrap();
+        assert_eq!((s.state, s.pid), (St::WaitingInput, None));
+        b.apply_agents(&Ok(one("s", AgentState::Idle)), T0 + 2);
+        assert!(b.snapshot().next_attention(None).is_none());
+    }
+
+    #[test]
+    fn atencion_permiso_opencode_respondido_y_cambio_de_proveedor() {
+        let mut b = book();
+        let oc = |seq, event: &str, properties: Value| {
+            crate::agents::parse(&HookEvent {
+                codex_pid: None,
+                seq,
+                event: event.into(),
+                session_id: "s".into(),
+                cwd: "/home/a/p".into(),
+                transcript: None,
+                agent: Some("opencode".into()),
+                raw: serde_json::json!({"properties": properties}),
+            })
+        };
+        let ask = |seq, id| oc(seq, "permission.asked", serde_json::json!({"id": id}));
+        let reply = |seq, id| {
+            oc(
+                seq,
+                "permission.replied",
+                serde_json::json!({"requestID": id}),
+            )
+        };
+        assert!(b.apply_hook(&ask(1, "a"), T0));
+        assert!(b.apply_hook(&reply(2, "a"), T0 + 1));
+        assert!(!b.apply_hook(&ask(3, "a"), T0 + 2));
+        assert!(b.snapshot().next_attention(None).is_none());
+        assert!(b.apply_hook(&ask(4, "b"), T0 + 3));
+        assert!(!b.apply_hook(&reply(5, "a"), T0 + 4));
+        assert_eq!(
+            b.snapshot().next_attention(None).unwrap().state,
+            St::WaitingPermission
+        );
+        assert!(b.apply_hook(&reply(6, "b"), T0 + 5));
+        assert!(!b.apply_hook(&ask(7, "a"), T0 + 6));
+        assert!(b.apply_hook(&oc(8, "session.error", Value::Null), T0 + 7));
+        assert_eq!(b.snapshot().next_attention(None).unwrap().state, St::Error);
+        assert!(b.apply_hook(&ev(9, "SessionStart", "s"), T0 + 8));
+        assert_eq!(b.get("s").unwrap().agent, AgentId::Claude);
+        assert!(b.snapshot().next_attention(None).is_none());
+
+        let mut late = book();
+        assert!(late.apply_hook(&reply(1, "c"), T0));
+        assert!(!late.apply_hook(&ask(2, "c"), T0 + 1));
+        assert!(late.snapshot().next_attention(None).is_none());
+    }
+
+    #[test]
+    fn atencion_compara_raices_como_el_panel() {
+        assert!(in_project(
+            "/mnt/c/Users/Uno/proyecto/sub",
+            r"C:\Users\UNO\Proyecto"
+        ));
+        assert!(in_project("/p/../q", "/q"));
+        assert!(!in_project("/p/../q", "/p"));
+        assert!(!in_project("/proyecto", "/p"));
+        assert!(!in_project("p", "/p"));
+        assert!(!in_project("/home/Usuario", "/home/usuario"));
     }
     /// Aplica y devuelve el estado de la sesión tras cada evento.
     fn run(b: &mut SessionBook, evs: &[Parsed]) -> Vec<St> {
@@ -2070,6 +2588,32 @@ mod tests {
         }
         assert!(b.get("s").is_some());
         let _ = b.take_changed();
+    }
+
+    #[test]
+    fn pid_de_conversacion_caduca_con_carpeta_proveedor_y_listado_ambiguo() {
+        let mut b = book();
+        let a = agent("s", "/home/a/p", AgentState::Done);
+        b.apply_hook(&ev(1, "Stop", "s"), T0);
+        b.apply_agents(&Ok(vec![a.clone()]), T0 + 1);
+        assert_eq!(b.get("s").unwrap().pid, Some(7));
+        b.apply_agents(&Ok(vec![a.clone(), a.clone()]), T0 + 2);
+        assert_eq!(b.get("s").unwrap().pid, None);
+        b.apply_agents(&Ok(vec![a.clone()]), T0 + 3);
+        b.apply_hook(&ev_cwd(2, "Stop", "s", "/home/a/p/sub"), T0 + 4);
+        assert_eq!(b.get("s").unwrap().pid, None);
+        b.apply_agents(&Ok(vec![a.clone()]), T0 + 5);
+        assert_eq!(b.get("s").unwrap().pid, None);
+        b.apply_hook(&ev(3, "Stop", "s"), T0 + 6);
+        b.apply_agents(&Ok(vec![a.clone()]), T0 + 7);
+        assert_eq!(b.get("s").unwrap().pid, Some(7));
+        let mut other = ev(4, "Stop", "s");
+        other.agent = AgentId::Gemini;
+        b.apply_hook(&other, T0 + 8);
+        assert_eq!(b.get("s").unwrap().pid, None);
+        b.apply_agents(&Ok(vec![a]), T0 + 9);
+        assert_eq!(b.get("s").unwrap().pid, None);
+        assert_eq!(b.get("s").unwrap().agent, AgentId::Gemini);
     }
 
     #[test]
@@ -3750,6 +4294,189 @@ mod tests {
         })
     }
 
+    fn codex_notify(seq: u64, id: &str, text: &str) -> HookEvent {
+        HookEvent {
+            codex_pid: Some(173),
+            seq,
+            event: "notify".into(),
+            session_id: "cx-1".into(),
+            cwd: "/home/a/p".into(),
+            transcript: None,
+            agent: Some("codex".into()),
+            raw: serde_json::json!({
+                "type": "agent-turn-complete",
+                "thread-id": "cx-1",
+                "cwd": "/home/a/p",
+                "turn_id": id,
+                "input_messages": [text]
+            }),
+        }
+    }
+
+    fn codex_done(seq: u64, id: &str, text: &str) -> Parsed {
+        crate::agents::parse(&codex_notify(seq, id, text))
+    }
+
+    #[test]
+    fn codex_pid_ambiguo_o_ausente_invalida_la_entrega_y_conserva_el_texto() {
+        let changes: &[fn(&mut HookEvent)] = &[
+            |ev| ev.codex_pid = None,
+            |ev| ev.codex_pid = Some(1),
+            |ev| ev.raw["thread_id"] = "otro".into(),
+            |ev| ev.session_id = "otro".into(),
+            |ev| ev.raw["error"] = serde_json::json!({"code": 503}),
+            |ev| ev.raw["exit_code"] = "1".into(),
+            |ev| ev.raw["status"] = "failure".into(),
+            |ev| {
+                ev.cwd.push_str("/sub");
+                ev.raw["cwd"] = ev.cwd.clone().into();
+            },
+            |ev| {
+                ev.codex_pid = None;
+                ev.raw["turn_id"] = "prev".into(); // repetido, tampoco conserva el PID anterior
+            },
+        ];
+        for change in changes {
+            let mut b = book();
+            let mut q = crate::promptq::QueueBook::new();
+            b.apply_hook(&codex_done(1, "prev", "anterior"), T0);
+            let initial = b.take_changed().unwrap();
+            let before = &initial.projects[0].sessions[0];
+            assert_eq!(before.pid, Some(173));
+            let item = q.begin_immediate("cx-1", "uno").unwrap();
+            q.enqueue("cx-1", "dos").unwrap();
+            q.confirm_dispatch("cx-1", item.item.id, before).unwrap();
+            let mut event = codex_notify(2, "actual", "uno");
+            event.raw["pid"] = 173.into();
+            event.raw["codex_pid"] = 173.into();
+            change(&mut event);
+            b.apply_hook(&crate::agents::parse(&event), T0 + 1);
+            assert_eq!(b.get("cx-1").unwrap().pid, None);
+            assert!(q.on_snapshot(&b.take_changed().unwrap(), true).is_empty());
+            let queue = q.queue("cx-1").unwrap();
+            assert!(queue.paused && queue.unconfirmed());
+            assert_eq!((queue.items[0].text.as_str(), queue.len()), ("uno", 2));
+        }
+    }
+
+    #[test]
+    fn codex_no_hereda_pid_de_otro_proveedor_solo_por_listado() {
+        let mut b = book();
+        let mut listed = agent("cx-1", "/home/a/p", AgentState::Idle);
+        b.apply_agents(&Ok(vec![listed.clone()]), T0);
+        assert_eq!(b.get("cx-1").unwrap().pid, listed.pid);
+        listed.agent = AgentId::Codex;
+        b.apply_agents(&Ok(vec![listed]), T0 + 1);
+        assert_eq!(b.get("cx-1").unwrap().pid, None);
+    }
+
+    #[test]
+    fn codex_un_pid_compartido_no_identifica_dos_hilos_ni_al_ocultar_uno() {
+        let mut b = book();
+        b.apply_hook(&codex_done(1, "a", "uno"), T0);
+        let mut other = codex_notify(2, "b", "dos");
+        other.session_id = "cx-2".into();
+        other.raw["thread-id"] = "cx-2".into();
+        b.apply_hook(&crate::agents::parse(&other), T0 + 1);
+        assert_eq!(b.snapshot().live_count(), 2);
+        assert!(b.snapshot().live().all(|s| s.pid.is_none()));
+        b.dismiss("cx-2");
+        assert_eq!(b.snapshot().live_count(), 1);
+        assert!(b.snapshot().live().all(|s| s.pid.is_none()));
+        b.on_connect();
+        assert_eq!(b.get("cx-1").unwrap().pid, None);
+    }
+
+    #[test]
+    fn codex_dos_prompts_iguales_avanzan_una_vez_por_fin_aunque_siga_done() {
+        let mut b = book();
+        let mut q = crate::promptq::QueueBook::new();
+        let sid = "cx-1";
+        let text = "uno\ndos\ntres";
+        let first = q.enqueue(sid, "uno\r\ndos\rtres\r\n").unwrap();
+        let second = q.enqueue(sid, text).unwrap();
+        b.apply_hook(&codex_done(1, "prev", text), T0);
+        let initial = b.take_changed().unwrap();
+        assert_eq!(q.on_snapshot(&initial, true)[0].item.id, first);
+        q.confirm_dispatch(sid, first, &initial.projects[0].sessions[0])
+            .unwrap();
+
+        assert!(b.apply_hook(&codex_done(2, "actual", text), T0));
+        let next = b
+            .take_changed()
+            .expect("Done → Done también llega a la cola");
+        let sv = &next.projects[0].sessions[0];
+        assert_eq!((sv.state, sv.since_ms), (St::Done, T0));
+        assert_eq!(sv.turn.prompt, Some(prompt_hash(text)));
+        assert!(!format!("{:?}", sv.turn).contains("uno"));
+        let dispatched = q.on_snapshot(&next, true);
+        assert_eq!((dispatched.len(), dispatched[0].item.id), (1, second));
+        q.confirm_dispatch(sid, second, sv).unwrap();
+
+        for (seq, id) in [(2, "actual"), (3, "actual"), (4, "prev"), (3, "otro")] {
+            assert!(!b.apply_hook(&codex_done(seq, id, text), T0));
+            assert!(b.take_changed().is_none());
+            assert!(q.on_snapshot(&b.snapshot(), true).is_empty());
+            assert_eq!(q.queue_len(sid), 1);
+        }
+        assert!(b.apply_hook(&codex_done(5, "nuevo", text), T0));
+        assert!(q.on_snapshot(&b.take_changed().unwrap(), true).is_empty());
+        assert_eq!(q.queue_len(sid), 0);
+    }
+
+    #[test]
+    fn turno_claude_no_se_repite_con_otro_seq_o_tras_reconectar() {
+        let mut b = book();
+        let start = |seq| {
+            ev_agent(
+                seq,
+                "claude",
+                "UserPromptSubmit",
+                "hooks/UserPromptSubmit",
+                "s",
+            )
+        };
+        let stop = |seq| ev_agent(seq, "claude", "Stop", "hooks/Stop", "s");
+        assert!(b.apply_hook(&start(1), T0));
+        let submitted = b.take_changed().unwrap().projects[0].sessions[0].turn;
+        assert!(submitted.started && submitted.turn_id.is_some() && submitted.prompt.is_some());
+        assert!(!b.apply_hook(&start(2), T0));
+        assert!(b.apply_hook(&stop(3), T0));
+        let done = b.take_changed().unwrap().projects[0].sessions[0].turn;
+        assert!(!done.started && done.seq > submitted.seq);
+        assert_eq!(done.turn_id, submitted.turn_id);
+        assert!(!b.apply_hook(&start(4), T0));
+        assert!(!b.apply_hook(&stop(5), T0));
+        assert!(b.take_changed().is_none());
+        b.on_connect();
+        let new = b.take_changed().unwrap().projects[0].sessions[0].turn;
+        assert_ne!(new.epoch, done.epoch);
+        assert_eq!(new.seq, 0);
+        assert!(!b.apply_hook(&stop(1), T0));
+        assert_eq!(st(&b, "s"), St::Done);
+    }
+
+    #[test]
+    fn al_agotar_identificadores_no_se_ofrece_evidencia_a_la_cola() {
+        let mut b = book();
+        b.apply_hook(&codex_done(1, "prev", "a"), T0);
+        let s = b.sessions.get_mut("cx-1").unwrap();
+        for id in 1..MAX_CLOSED_TURNS - 1 {
+            s.closed_turns
+                .insert(Sha256::digest(id.to_le_bytes()).into());
+        }
+        let before = s.view().turn;
+        assert!(b.apply_hook(&codex_done(2, "actual", "b"), T0));
+        assert!(b.apply_hook(&codex_done(3, "otro", "c"), T0));
+        let s = b.get("cx-1").unwrap();
+        let after = s.view().turn;
+        assert_eq!(s.closed_turns.len(), MAX_CLOSED_TURNS);
+        assert_eq!(s.state, St::Done);
+        assert_ne!(after.epoch, before.epoch);
+        assert_eq!((after.turn_id, after.prompt), (None, None));
+        assert!(!b.apply_hook(&codex_done(4, "prev", "a"), T0));
+    }
+
     #[test]
     fn codex_y_gemini_hooks_actualizan_estado_y_permiso_solo_en_terminal() {
         let mut b = book();
@@ -3776,14 +4503,18 @@ mod tests {
             "Codex no bloquea hook.sock: debe mostrarse 'Responde en el terminal'"
         );
         assert_eq!(pend.summary, "cargo test -p agm-core");
+        // La captura de fin es de otro turno. Solo el fin del turno abierto resuelve el permiso.
+        let late = ev_agent(4, "codex", "notify", "codex/notify.turn-complete", "cx-1");
+        assert!(!b.apply_hook(&late, T0 + 4_000));
+        assert_eq!(st(&b, "cx-1"), St::WaitingPermission);
         assert_eq!(
             run(
                 &mut b,
                 &[
-                    ev_agent(4, "codex", "notify", "codex/tool-call-end", "cx-1"),
-                    ev_agent(5, "codex", "notify", "codex/notify.turn-complete", "cx-1"),
-                    ev_agent(6, "codex", "notify", "codex/turn-failed", "cx-1"),
-                    ev_agent(7, "codex", "notify", "codex/SessionEnd", "cx-1"),
+                    ev_agent(5, "codex", "notify", "codex/tool-call-end", "cx-1"),
+                    codex_done(6, "turn-2", "Ejecuta cargo test"),
+                    ev_agent(7, "codex", "notify", "codex/turn-failed", "cx-1"),
+                    ev_agent(8, "codex", "notify", "codex/SessionEnd", "cx-1"),
                 ]
             ),
             vec![St::Working, St::Done, St::Error, St::Ended]
