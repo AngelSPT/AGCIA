@@ -9,6 +9,8 @@ use alacritty_terminal::term::{Config, Term, TermMode};
 use alacritty_terminal::vte::ansi::{Processor, Rgb};
 use std::sync::{Arc, Mutex, OnceLock};
 
+pub mod appearance;
+
 pub struct TSize {
     pub cols: usize,
     pub rows: usize,
@@ -46,8 +48,12 @@ pub fn ansi(i: usize) -> Rgb3 {
 }
 /// Color de la paleta indexada de 256 (16 ANSI + cubo 6x6x6 + grises).
 pub fn indexed(i: usize) -> Rgb3 {
+    indexed_in(agm_theme::active(), i)
+}
+
+fn indexed_in(theme: &agm_theme::Theme, i: usize) -> Rgb3 {
     if i < 16 {
-        ansi(i)
+        rgb3(theme.terminal.ansi[i])
     } else if i < 232 {
         let n = i - 16;
         let f = |v: usize| if v == 0 { 0 } else { (55 + v * 40) as u8 };
@@ -178,6 +184,7 @@ impl TermState {
                         None => match i {
                             0..=255 => indexed(i),
                             257 => def_bg(),
+                            258 => rgb3(agm_theme::active().terminal.cursor),
                             _ => def_fg(),
                         },
                     };

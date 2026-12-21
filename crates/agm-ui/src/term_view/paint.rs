@@ -13,7 +13,8 @@ use crate::theme::{self as th, ActiveTheme};
 use agm_core::diag::LockOk;
 use agm_core::pty::Command;
 use agm_core::session::TermSession;
-use agm_core::term::{def_bg, def_fg, rgb3};
+use agm_core::term::appearance::{Highlight, PaintColors};
+use agm_core::term::{def_bg, rgb3};
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Line};
 use alacritty_terminal::term::{TermDamage, TermMode};
@@ -549,10 +550,10 @@ pub(super) fn paint(
         }
     }
     let origin = bounds.origin + point(px(pad()), px(pad()));
-    window.paint_quad(fill(bounds, rgb_h(def_bg())));
     let fsize = px(font_size());
     let guard = slot.lock_ok();
     let Some(sess) = guard.as_ref() else {
+        window.paint_quad(fill(bounds, rgb_h(def_bg())));
         if !status.is_empty() {
             let run = TextRun {
                 len: status.len(),
@@ -572,8 +573,9 @@ pub(super) fn paint(
     };
 
     // --- snapshot bajo el lock: solo las filas sucias se reconstruyen
-    let mut cursor: Option<(usize, usize, CursorShape, char)> = None;
+    let mut cursor = None;
     let (cur_row, cur_col);
+    let (canvas_bg, canvas_fg);
     #[cfg(feature = "test-hooks")]
     let mut echo_seen = false;
     {
@@ -594,12 +596,15 @@ pub(super) fn paint(
             window.scale_factor(),
             crate::fonts::terminal_family(),
         );
+        let focused_selection = sel.is_some() && focused;
         let full = c.force_full
             || c.offset != off
             || c.rows.len() != nrows
             || c.sel != sel
+            || c.focused_selection != focused_selection
             || key_invalidates(&c, key);
         c.sel = sel;
+        c.focused_selection = focused_selection;
         let mut dirty: Vec<usize> = Vec::new();
         match term.damage() {
             TermDamage::Full => dirty.extend(0..nrows),
@@ -655,9 +660,12 @@ pub(super) fn paint(
         c.force_full = false;
         c.offset = off;
         c.rebuilt_last = dirty.len();
+        let mut colors = PaintColors::new(agm_theme::active(), term.colors(), focused);
+        canvas_bg = colors.background();
+        canvas_fg = colors.default_ink();
         let cache_ref = &mut *c;
         for r in dirty {
-            let row = build_row(term, r, off, ncols, sel, &cache_ref.search_hl);
+            let row = build_row(term, r, off, ncols, sel, &cache_ref.search_hl, &mut colors);
             cache_ref.rows[r] = row;
         }
         drop(c);
@@ -667,8 +675,15 @@ pub(super) fn paint(
         let show = term.mode().contains(TermMode::SHOW_CURSOR) && off == 0;
         let shape = term.cursor_style().shape;
         if show && shape != CursorShape::Hidden && cur_row < nrows && cur_col < ncols {
-            let cell_c = term.grid()[Line(cp.line.0)][Column(cur_col)].c;
-            cursor = Some((cur_row, cur_col, shape, cell_c));
+            let cell = &term.grid()[Line(cp.line.0)][Column(cur_col)];
+            let highlight = if sel.is_some_and(|selection| selection.contains(cp)) {
+                Highlight::Selection
+            } else {
+                Highlight::None
+            };
+            let (_, background) = colors.cell(cell, highlight);
+            let (color, ink) = colors.cursor_colors(background);
+            cursor = Some((cur_row, cur_col, shape, cell.c, color, ink));
         }
         #[cfg(feature = "test-hooks")]
         let pr = probe.lock_ok();
@@ -680,6 +695,7 @@ pub(super) fn paint(
 
     let mut c = cache.lock_ok();
     // fondos
+    window.paint_quad(fill(bounds, rgb_h(canvas_bg)));
     for (row, rd) in c.rows.iter().enumerate() {
         for (c0, c1, color) in &rd.bgs {
             let b = Bounds::new(
@@ -732,7 +748,7 @@ pub(super) fn paint(
         }
     }
     // cursor
-    if let Some((row, col, shape, cell_c)) = cursor {
+    if let Some((row, col, shape, cell_c, cursor_color, cursor_ink)) = cursor {
         let b = Bounds::new(
             point(
                 origin.x + px(col as f32 * cw),
@@ -740,7 +756,7 @@ pub(super) fn paint(
             ),
             size(px(cw), px(ch)),
         );
-        let cc = rgb_h(rgb3(agm_theme::active().terminal.cursor));
+        let cc = rgb_h(cursor_color);
         if !focused {
             window.paint_quad(outline(b, cc, BorderStyle::Solid));
         } else {
@@ -763,7 +779,7 @@ pub(super) fn paint(
                         let run = TextRun {
                             len: s.len(),
                             font: font_base.clone(),
-                            color: rgb_h(def_bg()),
+                            color: rgb_h(cursor_ink),
                             background_color: None,
                             underline: None,
                             strikethrough: None,
@@ -780,7 +796,7 @@ pub(super) fn paint(
     }
     // composición IME: texto marcado subrayado en la celda del cursor
     if !preedit.is_empty() {
-        let fg = rgb_h(def_fg());
+        let fg = rgb_h(canvas_fg);
         let n = preedit.chars().count();
         let p = point(
             origin.x + px(cur_col as f32 * cw),
@@ -788,7 +804,7 @@ pub(super) fn paint(
         );
         window.paint_quad(fill(
             Bounds::new(p, size(px(n as f32 * cw), px(ch))),
-            rgb_h(def_bg()),
+            rgb_h(canvas_bg),
         ));
         let run = TextRun {
             len: preedit.len(),

@@ -11,6 +11,9 @@ pub use agm_core::motion::Motion;
 
 /// Pide el siguiente frame para seguir animando (y lo cuenta: el diagnóstico de reposo exige ~0 wakeups).
 pub fn next_frame(window: &Window) {
+    if agm_core::motion::reduce() {
+        return;
+    }
     agm_core::motion::count_wakeup();
     window.request_animation_frame();
 }
@@ -29,11 +32,76 @@ pub fn sample_at(m: &Motion, now: Instant) -> (f32, bool) {
 
 /// Muestrea `m` en el instante actual, pide el siguiente frame solo mientras siga activo y devuelve `0.0..=1.0`.
 pub fn step(m: &mut Motion, window: &Window) -> f32 {
-    let (v, active) = sample_at(m, Instant::now());
+    let now = Instant::now();
+    if agm_core::motion::reduce() {
+        m.retarget_with(m.target(), now, 0, true);
+    }
+    let (v, active) = sample_at(m, now);
     if active {
         next_frame(window);
     }
     v
+}
+
+/// Conserva las selecciones que todavía están saliendo. Una inversión retoma el valor visible de la misma clave.
+pub(crate) struct Selection<K> {
+    entries: Vec<(K, Motion, f32)>,
+    initialized: bool,
+}
+
+impl<K: Clone + PartialEq> Selection<K> {
+    pub fn new() -> Self {
+        Self {
+            entries: Vec::new(),
+            initialized: false,
+        }
+    }
+
+    pub fn update(&mut self, selected: Option<&K>, t: &agm_theme::Theme, window: &Window) {
+        if self.advance(
+            selected,
+            &t.motion,
+            Instant::now(),
+            agm_core::motion::reduce(),
+        ) {
+            next_frame(window);
+        }
+    }
+
+    fn advance(
+        &mut self,
+        selected: Option<&K>,
+        timing: &agm_theme::Motion,
+        now: Instant,
+        reduce: bool,
+    ) -> bool {
+        let mut found = false;
+        let mut active = false;
+        let duration = if self.initialized { timing.fast_ms } else { 0 };
+        self.entries.retain_mut(|(key, motion, level)| {
+            let on = Some(&*key) == selected;
+            found |= on;
+            motion.retarget_with(f32::from(on), now, duration, reduce);
+            *level = motion.value(now);
+            active |= motion.active(now);
+            on || *level > 0.0
+        });
+        if let Some(key) = selected.filter(|_| !found) {
+            let mut motion = Motion::new(0.0, timing.ease_out);
+            motion.retarget_with(1.0, now, duration, reduce);
+            active |= motion.active(now);
+            self.entries.push((key.clone(), motion, motion.value(now)));
+        }
+        self.initialized = true;
+        active
+    }
+
+    pub fn level(&self, matches: impl Fn(&K) -> bool) -> f32 {
+        self.entries
+            .iter()
+            .find(|(key, _, _)| matches(key))
+            .map_or(0.0, |(_, _, level)| *level)
+    }
 }
 
 /// Opacidad de entrada desde `floor` hasta `1.0` según `v` (`0.0..=1.0`).
@@ -191,5 +259,41 @@ mod tests {
         assert!(slide_offset(1.0, 8.0).abs() < 1e-6);
         assert!((slide_offset(-1.0, 4.0) + 4.0).abs() < 1e-6);
         assert!(slide_offset(2.0, 4.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn cambiar_la_seleccion_durante_la_transicion_conserva_el_valor_visible() {
+        let mut selection = Selection::new();
+        let t0 = Instant::now();
+        let timing = &agm_theme::DARK.motion;
+        assert!(!selection.advance(Some(&"A"), timing, t0, false));
+        assert!(selection.advance(Some(&"B"), timing, t0, false));
+
+        let mid = t0 + Duration::from_millis(u64::from(timing.fast_ms / 2));
+        assert!(selection.advance(Some(&"B"), timing, mid, false));
+        let a = selection.level(|key| *key == "A");
+        let b = selection.level(|key| *key == "B");
+        assert!(a > 0.0 && b > 0.0);
+        assert!(selection.advance(Some(&"A"), timing, mid, false));
+        assert_eq!(selection.level(|key| *key == "A"), a);
+        assert_eq!(selection.level(|key| *key == "B"), b);
+
+        let end = mid + Duration::from_millis(u64::from(timing.fast_ms));
+        assert!(!selection.advance(Some(&"A"), timing, end, false));
+        assert_eq!(selection.level(|key| *key == "A"), 1.0);
+        assert_eq!(selection.entries.len(), 1);
+    }
+
+    #[test]
+    fn reducir_movimiento_completa_la_seleccion_en_curso() {
+        let mut selection = Selection::new();
+        let now = Instant::now();
+        let timing = &agm_theme::DARK.motion;
+        assert!(!selection.advance(Some(&1), timing, now, false));
+        assert!(selection.advance(Some(&2), timing, now, false));
+        assert!(!selection.advance(Some(&2), timing, now, true));
+        assert_eq!(selection.level(|id| *id == 2), 1.0);
+        assert_eq!(selection.entries.len(), 1);
+        assert!(!selection.advance(Some(&2), timing, now, false));
     }
 }

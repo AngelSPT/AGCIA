@@ -1168,8 +1168,8 @@ pub(super) fn leaves_copy_mode(copy_mode: bool, key: &str, text_key: bool) -> bo
 
 #[cfg(test)]
 mod tests {
-    use super::rows::{dim, selected_fg};
     use super::{leaves_copy_mode, mode_probe_remaining, sep_gate, MouseEv::*, MODE_PROBE_WAIT};
+    use agm_core::term::appearance::dim;
     use std::time::Duration;
 
     #[test]
@@ -1207,30 +1207,6 @@ mod tests {
             "150 ms callado: consultar"
         );
         assert_eq!(mode_probe_remaining(Duration::from_secs(5)), None);
-    }
-
-    use agm_core::term::{ansi, def_fg, rgb3};
-
-    /// QA 23 D1: texto seleccionado sobre vídeo inverso / fondo propio -> `terminal.fg`; normal conserva su color.
-    #[test]
-    fn el_texto_seleccionado_siempre_se_lee() {
-        let th = agm_theme::active().terminal;
-        let lum = |c: (u8, u8, u8)| {
-            agm_theme::contrast(
-                ((c.0 as u32) << 16) | ((c.1 as u32) << 8) | c.2 as u32,
-                th.selection,
-            )
-        };
-        // inverso: el fg es el fondo original (#111111)
-        assert_eq!(selected_fg(rgb3(th.bg), true), def_fg());
-        // ANSI 0 sobre fondo propio y sin fondo propio (contraste < 4,5)
-        assert_eq!(selected_fg(ansi(0), true), def_fg());
-        assert_eq!(selected_fg(ansi(0), false), def_fg());
-        // color normal con contraste suficiente: se conserva
-        assert_eq!(selected_fg(ansi(1), false), ansi(1));
-        for c in [rgb3(th.bg), ansi(0), ansi(1), ansi(4)] {
-            assert!(lum(selected_fg(c, c == rgb3(th.bg))) >= 4.5);
-        }
     }
 
     #[test]

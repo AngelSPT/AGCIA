@@ -103,7 +103,27 @@ pub fn control_icon(id: impl Into<ElementId>, t: &Theme) -> Stateful<Div> {
 
 /// `control_icon` activable/desactivable (ver `control_button_if`).
 pub fn control_icon_if(id: impl Into<ElementId>, t: &Theme, enabled: bool) -> Stateful<Div> {
-    control_button_if(id, t, enabled).size(px(t.heights.icon_button))
+    let base = div()
+        .id(id)
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(t.heights.icon_button.max(t.heights.hit_min)))
+        .rounded(px(t.radii.sm));
+    if enabled {
+        let (hover, pressed, fg) = (
+            color(t.control.bg_hover),
+            color(t.control.bg_pressed),
+            color(t.control.fg),
+        );
+        base.text_color(color(t.fg.secondary))
+            .cursor_pointer()
+            .hover(move |s| s.bg(hover).text_color(fg))
+            .active(move |s| s.bg(pressed).text_color(fg))
+    } else {
+        base.text_color(color(t.control.fg_disabled))
+    }
 }
 
 /// Anillo de foco de teclado de un control (`ring` con el token `focus`, ancho `borders.marker`).

@@ -264,9 +264,9 @@ pub(crate) const METRICS: Theme = Theme {
         },
     },
     motion: Motion {
-        fast_ms: 90,
-        base_ms: 150,
-        ease_out: (0.0, 0.0, 0.2, 1.0),
+        fast_ms: 110,
+        base_ms: 140,
+        ease_out: (0.22, 0.61, 0.36, 1.0),
         fade_delay_ms: 1000,
     },
     empty: EmptyState {

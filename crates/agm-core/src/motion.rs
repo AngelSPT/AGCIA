@@ -44,6 +44,9 @@ pub fn effective_ms(ms: u32, reduce: bool) -> u32 {
 /// Curva bézier cúbica `(x1, y1, x2, y2)` de CSS evaluada en `x` (0..1): resuelve `x(t) = x` por bisección.
 pub fn ease(curve: (f32, f32, f32, f32), x: f32) -> f32 {
     let x = x.clamp(0.0, 1.0);
+    if x == 0.0 || x == 1.0 {
+        return x;
+    }
     let (x1, y1, x2, y2) = curve;
     let b = |t: f32, a: f32, c: f32| {
         let u = 1.0 - t;
@@ -123,11 +126,11 @@ impl Motion {
 
     /// Como [`Motion::retarget`] con el indicador de «reducir animaciones» explícito (tests).
     pub fn retarget_with(&mut self, to: f32, now: Instant, ms: u32, reduce: bool) {
-        if (to - self.to).abs() < f32::EPSILON && self.start.is_none() {
+        let dur = effective_ms(ms, reduce);
+        if (to - self.to).abs() < f32::EPSILON && (dur > 0 || self.dur_ms == 0) {
             return;
         }
         let cur = self.value(now);
-        let dur = effective_ms(ms, reduce);
         self.from = cur;
         self.to = to;
         if dur == 0 || (cur - to).abs() < f32::EPSILON {
@@ -218,5 +221,18 @@ mod tests {
         let mut m = Motion::new(1.0, EASE_OUT);
         m.retarget_with(1.0, t0, 150, false);
         assert!(!m.active(t0));
+    }
+
+    #[test]
+    fn repetir_el_destino_no_reinicia_y_reducir_movimiento_lo_completa() {
+        let t0 = Instant::now();
+        let mut m = Motion::new(0.0, EASE_OUT);
+        m.retarget_with(1.0, t0, 100, false);
+        let t1 = t0 + Duration::from_millis(40);
+        m.retarget_with(1.0, t1, 100, false);
+        assert!(!m.active(t0 + Duration::from_millis(100)));
+        m.retarget_with(1.0, t1, 100, true);
+        assert_eq!(m.value(t1), 1.0);
+        assert!(!m.active(t1));
     }
 }

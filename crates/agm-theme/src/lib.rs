@@ -121,7 +121,7 @@ mod tests {
     use super::*;
 
     /// Story 121: Oscuro conserva la barra de estado de antes (bg.base, fg.secondary/muted, borde subtle); Claro armoniza con
-    /// `bg.surface` (`#F0EEE6`); VS Code es `#007ACC` con texto blanco >= 4,5:1; ningún tema deja el centinela magenta.
+    /// `bg.surface` (`#F4F6F8`); VS Code es `#007ACC` con texto blanco >= 4,5:1; ningún tema deja el centinela magenta.
     #[test]
     fn barra_de_estado_paridad_y_vscode_azul() {
         assert_eq!(DARK.status_bar.bg, DARK.bg.base);
@@ -172,7 +172,7 @@ mod tests {
     }
 
     #[test]
-    fn los_cuatro_temas_reales_estan_registrados_y_se_pueden_activar() {
+    fn los_temas_reales_estan_registrados_y_se_pueden_activar() {
         let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         assert_eq!(BUILTIN.len(), ThemeId::ALL.len());
         set_active(ThemeId::Dark);
@@ -182,27 +182,17 @@ mod tests {
             assert_eq!(active_id(), id);
             assert!(std::ptr::eq(active(), BUILTIN[id as usize]));
         }
-        // Los cuatro son distintos entre sí (fondo y acento).
-        let (d, l, v, c) = (&DARK, &LIGHT, &VSCODE, &CLAY);
-        assert!(
-            d.bg.base != l.bg.base
-                && l.bg.base != v.bg.base
-                && d.bg.base != v.bg.base
-                && c.bg.base != d.bg.base
-                && c.bg.base != l.bg.base
-                && c.bg.base != v.bg.base
-        );
-        assert!(
-            d.accent.base != v.accent.base
-                && d.accent.base != l.accent.base
-                && c.accent.base != d.accent.base
-                && c.accent.base != l.accent.base
-                && c.accent.base != v.accent.base
-        );
-        // Referencias de cada tema: Claro Claude Desktop (#FAF9F5 / #F0EEE6 / terracota #B8532A), VS Code Dark+ (#1E1E1E / #252526 / acento azul #007ACC), Arcilla cálido.
+        for (i, theme) in BUILTIN.iter().enumerate() {
+            for other in &BUILTIN[..i] {
+                assert_ne!(theme.bg.base, other.bg.base);
+                assert_ne!(theme.accent.base, other.accent.base);
+            }
+        }
+        let (l, v, c) = (&LIGHT, &VSCODE, &CLAY);
+        // Referencias de superficie y acento de Claro, VS Code y Arcilla.
         assert_eq!(
             (l.bg.base, l.bg.surface, l.accent.base),
-            (0xFAF9F5, 0xF0EEE6, 0xB8532A)
+            (0xFFFFFF, 0xF4F6F8, 0x285C99)
         );
         assert_eq!(
             (v.bg.base, v.bg.surface, v.accent.base),
@@ -210,7 +200,7 @@ mod tests {
         );
         assert_eq!(
             (c.bg.base, c.bg.surface, c.accent.base),
-            (0xECDBC8, 0xE0C8B0, 0x7D3A18)
+            (0xDEC8B0, 0xD1B498, 0x642F1D)
         );
         set_active(ThemeId::Dark);
     }

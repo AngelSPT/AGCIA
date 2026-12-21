@@ -28,14 +28,18 @@ pub struct Pair {
 
 /// Luminancia relativa WCAG de un color `0xRRGGBB`.
 pub fn luminance(rgb: u32) -> f64 {
-    let ch = |shift: u32| {
-        let c = ((rgb >> shift) & 0xFF) as f64 / 255.0;
-        if c <= 0.03928 {
-            c / 12.92
-        } else {
-            ((c + 0.055) / 1.055).powf(2.4)
-        }
-    };
+    static LINEAR: std::sync::OnceLock<[f64; 256]> = std::sync::OnceLock::new();
+    let lookup = LINEAR.get_or_init(|| {
+        std::array::from_fn(|value| {
+            let c = value as f64 / 255.0;
+            if c <= 0.03928 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        })
+    });
+    let ch = |shift: u32| lookup[((rgb >> shift) & 0xFF) as usize];
     0.2126 * ch(16) + 0.7152 * ch(8) + 0.0722 * ch(0)
 }
 
