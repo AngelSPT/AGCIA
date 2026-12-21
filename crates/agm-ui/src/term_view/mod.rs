@@ -33,6 +33,7 @@ use std::time::{Duration, Instant};
 mod bar;
 #[cfg(feature = "test-hooks")]
 mod bench;
+mod codex_approval;
 mod drag_sel;
 mod input;
 mod links;
@@ -122,6 +123,8 @@ pub enum TermEvent {
     OpenLink(Target),
     /// Story 95: el panel produjo su primer contenido o falló su apertura (libera su plaza en `StartQueue`).
     StartDone,
+    /// Apareció o desapareció el diálogo de comando de Codex.
+    CodexApprovalChanged,
 }
 
 /// Reabre el cliente tmux de ESTE panel (`new -A` a la misma sesión): nunca crea otra sesión ni toca el proceso del panel.
@@ -199,6 +202,8 @@ pub struct TermView {
     nonce: String,
     resume_attempt: Option<bool>,
     launch_agent: Option<AgentId>,
+    approval: codex_approval::Approval,
+    approval_seq: u64,
     /// Detección del panel muerto (máquina pura de `agm-core`: consultas puntuales, sin sondeo).
     watch: agm_core::empty::DeadWatch,
     /// Se envió una orden (Enter) y aún no se programó la comprobación diferida; ver `arm_probe`.
@@ -394,6 +399,8 @@ impl TermView {
             nonce: cfg.nonce.clone(),
             resume_attempt: cfg.resume_attempt,
             launch_agent: cfg.launch_agent,
+            approval: Default::default(),
+            approval_seq: 0,
             watch: Default::default(),
             input_tx: None,
             probe_active: false,
@@ -495,6 +502,7 @@ impl TermView {
 
     /// Se pidió `respawn-pane`: esperar la respuesta de tmux con una marca nueva.
     pub(crate) fn begin_respawn(&mut self, nonce: String, resume: bool, cx: &mut Context<Self>) {
+        self.clear_codex_approval(cx);
         self.nonce = nonce;
         self.resume_attempt = resume.then_some(true);
         self.watch.begin_respawn();
@@ -605,6 +613,7 @@ impl TermView {
         let res = self.watch.result(r, found);
         match res.outcome {
             Outcome::Died(code) => {
+                self.clear_codex_approval(cx);
                 self.ended = Some(agm_core::empty::ended_message(code, self.resume_attempt));
                 #[cfg(feature = "test-hooks")]
                 if let Some(message) = &self.ended {
@@ -938,6 +947,7 @@ impl TermView {
                 self.after_output(cx);
                 self.last_wake = Instant::now();
                 self.check_dead(cx);
+                self.check_codex_approval(cx);
                 cx.notify();
             }
             // Una sola comprobación por ráfaga de Enter (`probe_active`); un panel muerto sin línea de tmux no emite salida,
@@ -990,6 +1000,7 @@ impl TermView {
                 }
                 self.sync_focus_now();
                 self.probe_on_attach(cx);
+                self.check_codex_approval(cx);
                 cx.notify();
             }
             Msg::Bar => self.bar_pump(cx),
@@ -1026,6 +1037,7 @@ impl TermView {
         }
         if exited {
             self.stop_autoscroll();
+            // el estado informativo no sobrevive a la salida del cliente
         }
     }
 

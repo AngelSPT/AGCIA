@@ -387,6 +387,10 @@ impl WorkspaceView {
         self.save_now();
         self.ensure_started(cx);
         self.sync_projects();
+        // El cierre de una vista no genera otra salida de terminal. También puede cambiar la clave de la pestaña.
+        if !self.codex_approvals.is_empty() {
+            self.sync_codex_approvals(cx);
+        }
         self.focus_pending = true;
         cx.notify();
     }

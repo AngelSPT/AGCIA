@@ -483,6 +483,8 @@ pub struct SessionBook {
     ctx_want: std::collections::BTreeSet<String>,
     projects: Vec<ProjectRoot>,
     sessions: BTreeMap<String, Session>,
+    /// Superposición efímera de diálogos Codex; no forma parte de las sesiones reales.
+    codex_approvals: BTreeMap<String, Session>,
     last_global_seq: Option<u64>,
     hook_epoch: u64,
     gap: bool,
@@ -1590,6 +1592,33 @@ impl SessionBook {
         before != self.views()
     }
 
+    /// Sustituye el conjunto de diálogos Codex visibles `(id_proyecto, sesión_tmux)`.
+    /// Las filas no guardan comando, PID, permiso pendiente ni evidencia de hooks.
+    pub fn set_codex_approvals(&mut self, panes: &[(String, String)], now: u64) -> bool {
+        let before = self.views();
+        let mut next = BTreeMap::new();
+        for (project, tmux) in panes {
+            let id = format!("fg:codex:{tmux}");
+            let Some(root) = self.projects.iter().find(|p| p.id == *project) else {
+                continue;
+            };
+            let mut s = self.codex_approvals.get(&id).cloned().unwrap_or_else(|| {
+                let mut s = Session::new(&id, &root.path, now, self.hook_epoch);
+                s.source = Source::Reconciled;
+                s.name = Some(tmux.clone());
+                s
+            });
+            s.agent = AgentId::Codex;
+            s.project = Some(project.clone());
+            s.state = SessionState::WaitingPermission;
+            s.pending = None;
+            s.pid = None;
+            next.insert(id, s);
+        }
+        self.codex_approvals = next;
+        before != self.views()
+    }
+
     /// Mantenimiento: purga las sesiones `Ended` de hace ≥ 10 min. Devuelve si cambió algo.
     /// También caduca las peticiones de permiso con [`PERMISSION_WAIT_MS`] cumplidos (story 30).
     pub fn tick(&mut self, now: u64) -> bool {
@@ -1655,11 +1684,18 @@ impl SessionBook {
                     .sessions
                     .values()
                     .filter(|s| {
-                        !s.hidden()
+                        !self.codex_approvals.contains_key(&s.session_id)
+                            && !s.hidden()
                             && s.project.as_deref() == Some(r.id.as_str())
                     })
                     .map(view)
                     .collect();
+                ss.extend(
+                    self.codex_approvals
+                        .values()
+                        .filter(|s| s.project.as_deref() == Some(r.id.as_str()))
+                        .map(view),
+                );
                 ss.sort_by(order);
                 let live = ss.iter().filter(|s| s.state != SessionState::Ended);
                 let top = live.clone().map(|s| s.state).max_by_key(|s| s.rank());
@@ -1677,7 +1713,8 @@ impl SessionBook {
             .sessions
             .values()
             .filter(|s| {
-                !s.hidden()
+                !self.codex_approvals.contains_key(&s.session_id)
+                    && !s.hidden()
                     && s.project.is_none()
             })
             .map(view)
@@ -4710,5 +4747,57 @@ mod tests {
             .collect();
         assert_eq!(live_oc.len(), 1);
         assert_eq!(live_oc[0].session_id, "oc-real");
+    }
+
+    #[test]
+    fn permiso_codex_se_superpone_y_restauramos_la_fila_al_responder() {
+        let mut b = SessionBook::new();
+        b.set_projects(vec![
+            ProjectRoot {
+                id: "p".into(),
+                path: "/home/a/p".into(),
+            },
+            ProjectRoot {
+                id: "q".into(),
+                path: "/home/a/p".into(),
+            },
+        ]);
+        let procs = crate::sessions::parse_fg("p-0 0 codex\n", &["p-0".into()]);
+        assert!(b.apply_fg(&procs, T0));
+        assert!(b.set_codex_approvals(&[("p".into(), "p-0".into())], T0 + 1_000));
+        let row = &b.snapshot().projects[0].sessions[0];
+        assert_eq!(row.session_id, "fg:codex:p-0");
+        assert!(b.snapshot().projects[1].sessions.is_empty());
+        assert_eq!(row.state, St::WaitingPermission);
+        assert!(row.pending.is_none());
+        assert!(row.pid.is_none());
+        assert!(!b.set_codex_approvals(&[("p".into(), "p-0".into())], T0 + 5_000));
+        assert_eq!(b.snapshot().projects[0].sessions[0].since_ms, T0 + 1_000);
+        let hook = crate::agents::parse(&HookEvent {
+            codex_pid: None,
+            seq: 1,
+            event: "SessionStart".into(),
+            session_id: "other-session".into(),
+            cwd: "/home/a/p".into(),
+            transcript: None,
+            agent: None,
+            raw: serde_json::json!({}),
+        });
+        b.apply_hook(&hook, T0 + 2_000);
+        b.tick(T0 + PERMISSION_STALE_MS + 10_000);
+        b.apply_fg(&procs, T0 + 20_000);
+        let rows = &b.snapshot().projects[0].sessions;
+        assert_eq!(rows.len(), 2);
+        assert!(rows
+            .iter()
+            .any(|s| { s.session_id == "fg:codex:p-0" && s.state == St::WaitingPermission }));
+        assert!(b.set_codex_approvals(&[], T0 + 11_000));
+        let rows = &b.snapshot().projects[0].sessions;
+        let fg = rows
+            .iter()
+            .find(|s| s.session_id == "fg:codex:p-0")
+            .unwrap();
+        assert_eq!(fg.state, St::Working);
+        assert_eq!(fg.since_ms, T0);
     }
 }

@@ -35,6 +35,7 @@ impl ToastHost {
     pub fn new(_on_activate: OnActivate, _log: Log) -> Self {
         ToastHost
     }
+    pub fn remove(&self, _session: &str) {}
     pub fn show(&self, _r: ToastRequest) {
         let _ = allows(crate::settings_view::dnd());
     }
@@ -153,14 +154,36 @@ mod imp {
         Ok(())
     }
 
+    enum Message {
+        Show(ToastRequest),
+        Remove(String),
+    }
+
+    fn remove_one(session: &str, keep: &mut Vec<ToastNotification>) -> windows::core::Result<()> {
+        let tag = HSTRING::from(toast_tag(session));
+        let app = HSTRING::from(AUMID);
+        if let Some(i) = keep
+            .iter()
+            .position(|toast| toast.Tag().is_ok_and(|t| t == tag))
+        {
+            let toast = keep.remove(i);
+            let _ = ToastNotificationManager::CreateToastNotifierWithId(&app)?.Hide(&toast);
+        }
+        ToastNotificationManager::History()?.RemoveGroupedTagWithId(
+            &tag,
+            &HSTRING::from("agcia"),
+            &app,
+        )
+    }
+
     /// Anfitrión de toasts: un hilo propio (MTA) que posee los toasts vivos y duerme en un canal.
     pub struct ToastHost {
-        tx: Sender<ToastRequest>,
+        tx: Sender<Message>,
     }
 
     impl ToastHost {
         pub fn new(on_activate: OnActivate, log: Log) -> Self {
-            let (tx, rx) = channel::<ToastRequest>();
+            let (tx, rx) = channel::<Message>();
             let _ = std::thread::Builder::new()
                 .name("agm-toast".into())
                 .spawn(move || {
@@ -169,7 +192,18 @@ mod imp {
                     }
                     let mut keep: Vec<ToastNotification> = Vec::new();
                     let mut registered = false;
-                    while let Ok(r) = rx.recv() {
+                    while let Ok(message) = rx.recv() {
+                        let r = match message {
+                            Message::Show(r) => r,
+                            Message::Remove(session) => {
+                                if registered {
+                                    if let Err(e) = remove_one(&session, &mut keep) {
+                                        log(format!("toast: no se pudo retirar: {e}"));
+                                    }
+                                }
+                                continue;
+                            }
+                        };
                         if !registered {
                             match register() {
                                 Ok(_) => registered = true,
@@ -188,7 +222,11 @@ mod imp {
             if !super::allows(crate::settings_view::dnd()) {
                 return;
             }
-            let _ = self.tx.send(r);
+            let _ = self.tx.send(Message::Show(r));
+        }
+
+        pub fn remove(&self, session: &str) {
+            let _ = self.tx.send(Message::Remove(session.to_owned()));
         }
     }
 }

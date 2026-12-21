@@ -261,7 +261,9 @@ pub fn is_fg_session(s: &SessionView) -> bool {
 
 /// Texto del estado de una sesión: las sesiones `fg:` en marcha muestran «en ejecución» (sin hooks, AC1).
 pub fn session_state_text(s: &SessionView) -> String {
-    if is_fg_session(s) && s.state == SessionState::Working {
+    if is_codex_approval(s) {
+        format!("{} Esperando permiso", s.state.glyph())
+    } else if is_fg_session(s) && s.state == SessionState::Working {
         format!("{} en ejecución", s.state.glyph())
     } else {
         state_text(s.state)
@@ -270,7 +272,16 @@ pub fn session_state_text(s: &SessionView) -> String {
 
 /// Pista secundaria junto al nombre de la sesión: caducidad (`sin confirmar`) o detección sin hooks (`sin hooks`).
 pub fn session_hint(s: &SessionView) -> Option<&str> {
+    if is_codex_approval(s) {
+        return Some("Responde en el terminal ›");
+    }
     external_hint(s).or_else(|| is_fg_session(s).then_some("sin hooks"))
+}
+
+pub(crate) fn is_codex_approval(s: &SessionView) -> bool {
+    s.agent == agm_core::claude::AgentId::Codex
+        && is_fg_session(s)
+        && s.state == SessionState::WaitingPermission
 }
 
 /// ¿Soporta reanudación por identificador este proveedor? (AC5, S338: Claude, Antigravity, Codex y OpenCode sí; Gemini usa índice).
@@ -1686,6 +1697,12 @@ mod tests {
         assert!(super::is_fg_session(&fg_codex));
         assert_eq!(super::session_state_text(&fg_codex), "◐ en ejecución");
         assert_eq!(super::session_hint(&fg_codex), Some("sin hooks"));
+        fg_codex.state = SessionState::WaitingPermission;
+        assert_eq!(super::session_state_text(&fg_codex), "◆ Esperando permiso");
+        assert_eq!(
+            super::session_hint(&fg_codex),
+            Some("Responde en el terminal ›")
+        );
 
         let mut fg_gemini = sv("fg:gemini:proj-1", SessionState::Working);
         fg_gemini.agent = AgentId::Gemini;

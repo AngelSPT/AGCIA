@@ -210,6 +210,7 @@ enum Msg {
     Agents(Result<Vec<AgentSession>, String>),
     /// Story 166: procesos en primer plano de tmux (`codex` / `gemini` sin hooks).
     Fg(Vec<PaneProc>),
+    CodexApprovals(Vec<(String, String)>),
     HooksChecked(usize, AgentHooks),
     Projects(Vec<ProjectRoot>),
     Recheck(Option<Sender<PanelStatus>>),
@@ -293,6 +294,11 @@ impl PanelDriver {
     /// Story 166: actualiza las sesiones sin hooks detectadas por proceso en primer plano (`sessions::parse_fg`).
     pub fn apply_fg(&self, procs: Vec<PaneProc>) {
         let _ = self.tx.send(Msg::Fg(procs));
+    }
+
+    /// Actualiza todos los diálogos de permiso Codex visibles: cada par es `(project_id, tmux_session)`.
+    pub fn set_codex_approvals(&self, panes: Vec<(String, String)>) {
+        let _ = self.tx.send(Msg::CodexApprovals(panes));
     }
 
     /// Vuelve a comprobar si los hooks están instalados (tras ejecutar `install-hooks`).
@@ -501,6 +507,9 @@ fn run(
             }
             Ok(Msg::Fg(procs)) => {
                 book.apply_fg(&procs, now);
+            }
+            Ok(Msg::CodexApprovals(panes)) => {
+                book.set_codex_approvals(&panes, now);
             }
             Ok(Msg::HooksChecked(id, h)) => {
                 // Si dos comprobaciones se solapan, solo la más reciente responde al diagnóstico.

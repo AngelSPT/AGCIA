@@ -91,6 +91,8 @@ impl TermView {
         self.tmux.is_some()
             && self.session_alive() // incluye !dead_in_tmux()
             && !self.recovering
+            // Un Intro de la cola podría autorizar el comando en el diálogo de Codex.
+            && !self.codex_approval_pending()
             && !self.copy_mode
             && !self.leaving_copy.get()
             && self.held.borrow().is_empty()

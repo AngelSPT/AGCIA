@@ -694,6 +694,7 @@ impl WorkspaceView {
         cx.subscribe(&view, |this, v, ev: &TermEvent, cx| match ev {
             TermEvent::OpenLink(t) => this.open_target(t.clone(), cx),
             TermEvent::StartDone => this.pane_start_done(v.entity_id(), cx),
+            TermEvent::CodexApprovalChanged => this.sync_codex_approvals(cx),
         })
         .detach();
         view

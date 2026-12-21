@@ -31,10 +31,7 @@ pub struct WindowCtx<'a> {
 
 /// Estados que avisan (FR-15).
 pub fn is_notifiable(s: SessionState) -> bool {
-    matches!(
-        s,
-        SessionState::WaitingPermission | SessionState::WaitingInput | SessionState::Error
-    )
+    SessionState::ATTENTION.contains(&s)
 }
 
 /// Deduplicación por sesión+estado: recuerda el último estado visto de cada sesión.
@@ -52,6 +49,16 @@ impl Notifier {
     /// estaba en ese estado en la instantánea anterior, ninguno. Si la ventana mira esa sesión, no hay aviso pero el estado se
     /// registra igual (al perder el foco después no sale un aviso viejo). Las sesiones que ya no están se olvidan.
     pub fn observe(&mut self, snap: &Snapshot, win: &WindowCtx) -> Vec<ToastRequest> {
+        self.observe_with_hidden(snap, win, |_| false)
+    }
+
+    /// Una vista maximizada puede ocultar otras terminales del mismo proyecto.
+    pub fn observe_with_hidden(
+        &mut self,
+        snap: &Snapshot,
+        win: &WindowCtx,
+        hidden: impl Fn(&SessionView) -> bool,
+    ) -> Vec<ToastRequest> {
         let mut out = Vec::new();
         let mut seen: HashMap<String, SessionState> = HashMap::new();
         let all = snap
@@ -65,7 +72,7 @@ impl Notifier {
                 continue;
             }
             let looking = win.active && project.is_some() && project == win.visible_project;
-            if !looking {
+            if !looking || hidden(s) {
                 out.push(request(project, s, win));
             }
         }
@@ -236,6 +243,22 @@ mod tests {
             assert_eq!(r.len(), 1, "{st:?}");
             assert_eq!(r[0].project.as_deref(), Some("p1"));
         }
+    }
+
+    #[test]
+    fn permiso_codex_oculto_en_la_pestana_activa_avisa_una_vez_y_sin_comando() {
+        let mut n = Notifier::new();
+        let mut row = sv("fg:codex:p1-2", SessionState::WaitingPermission);
+        row.agent = crate::claude::AgentId::Codex;
+        let s = snap(vec![row.clone()], vec![]);
+        let win = ctx(true, Some("p1"));
+        let notices = n.observe_with_hidden(&s, &win, |_| true);
+        assert_eq!(notices.len(), 1);
+        assert_eq!(notices[0].session_id, row.session_id);
+        assert_eq!(notices[0].body, "Codex espera tu permiso");
+        assert!(n.observe_with_hidden(&s, &win, |_| true).is_empty());
+        assert!(n.observe(&snap(vec![], vec![]), &win).is_empty());
+        assert!(n.observe(&s, &win).is_empty());
     }
 
     #[test]

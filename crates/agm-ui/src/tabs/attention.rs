@@ -160,6 +160,15 @@ impl WorkspaceView {
         if next.external {
             return self.attention_notice(EXTERNAL, cx);
         }
+        if panel_view::is_codex_approval(next) {
+            // El diálogo ya se verificó en esta vista, incluso si Codex se inició desde Bash.
+            let Some((project, _)) = queue_glue::find_project_session(snap, &next.session_id)
+            else {
+                return self.attention_notice(AMBIGUOUS, cx);
+            };
+            let (project, sid) = (project.to_owned(), next.session_id.clone());
+            return self.focus_session(&project, Some(&sid), cx);
+        }
         let Some(request) = Request::new(snap, &next.session_id) else {
             return self.attention_notice(AMBIGUOUS, cx);
         };

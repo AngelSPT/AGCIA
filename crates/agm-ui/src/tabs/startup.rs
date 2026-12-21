@@ -104,6 +104,7 @@ impl WorkspaceView {
         })
         .detach();
         self.sync_projects();
+        self.sync_codex_approvals(cx);
         self.refresh_project_info();
         if self.panel_active && !self.overlay_view() {
             self.sync_panel_visible(cx);
@@ -116,6 +117,25 @@ impl WorkspaceView {
             }
         })
         .detach();
+    }
+
+    /// Solo metadatos de las vistas que siguen abiertas, incluso en pestañas ocultas.
+    pub(super) fn sync_codex_approvals(&mut self, cx: &App) {
+        let Some(driver) = &self.panel_driver else {
+            return;
+        };
+        let mut panes = Vec::new();
+        for (tab, group) in self.ws.tabs.iter().zip(&self.views) {
+            for pane in group.panes.values() {
+                if pane.view.read(cx).codex_approval() {
+                    panes.push((tab.session.clone(), pane.session.clone()));
+                }
+            }
+        }
+        if panes != self.codex_approvals {
+            driver.set_codex_approvals(panes.clone());
+            self.codex_approvals = panes;
+        }
     }
 
     /// Recoge lo que emitió el driver (`Event::Sessions` y `Event::Panel`).
@@ -233,7 +253,27 @@ impl WorkspaceView {
             visible_project: visible,
             name_of: &name_of,
         };
-        for r in self.notifier.observe(snap, &ctx) {
+        if let Some(old) = &self.snapshot {
+            for s in old.live().filter(|s| panel_view::is_codex_approval(s)) {
+                if !snap
+                    .live()
+                    .any(|v| v.session_id == s.session_id && panel_view::is_codex_approval(v))
+                {
+                    host.remove(&s.session_id);
+                }
+            }
+        }
+        // Una terminal puede estar oculta por el editor o por otra división maximizada.
+        let zoom = self
+            .views
+            .get(self.ws.active)
+            .and_then(|tp| tp.zoomed().and_then(|id| tp.panes.get(&id)));
+        let editor = visible.is_some_and(|id| self.viewer_maximized.contains(id));
+        for r in self.notifier.observe_with_hidden(snap, &ctx, |s| {
+            panel_view::is_codex_approval(s)
+                && (editor
+                    || zoom.is_some_and(|p| fg_session_pane(&s.session_id) != Some(&p.session)))
+        }) {
             (self.cfg.log)(format!(
                 "toast: {} · {:?} · {}",
                 r.session_id, r.state, r.title
@@ -253,6 +293,15 @@ impl WorkspaceView {
         (self.cfg.log)(format!(
             "toast: activado · proyecto {project:?} · sesión {session}"
         ));
+        if let Some(pane) = session.strip_prefix("fg:codex:") {
+            if !self
+                .codex_approvals
+                .iter()
+                .any(|(p, t)| Some(p) == project.as_ref() && t == pane)
+            {
+                return;
+            }
+        }
         crate::window::raise_main_window();
         match project {
             Some(p) if self.ws.tabs.iter().any(|t| t.session == p) => {
@@ -315,6 +364,17 @@ impl WorkspaceView {
         let Some(i) = self.ws.tabs.iter().position(|t| t.session == project) else {
             return;
         };
+        // Un aviso antiguo nunca debe acabar en otro agente al cerrar o recrear la terminal.
+        if let Some(pane) = session.and_then(|id| id.strip_prefix("fg:codex:")) {
+            let Some(tp) = self.views.get(i) else { return };
+            let Some(term) = tp.panes.values().find(|p| p.session == pane) else {
+                return;
+            };
+            if !term.view.read(cx).session_alive() {
+                return;
+            }
+            self.restore = Restore::Terminal;
+        }
         if self.viewer_maximized.remove(project) {
             if let Some(v) = self.viewers.get(project).cloned() {
                 v.update(cx, |v, _| v.set_maximized(false));

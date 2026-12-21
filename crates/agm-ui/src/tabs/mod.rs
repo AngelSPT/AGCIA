@@ -267,6 +267,8 @@ pub struct WorkspaceView {
     tab_menu: Option<rename::TabMenu>,
     /// Driver del modelo de sesiones (se crea en `go_live`, tras el primer frame) y lo último que emitió.
     panel_driver: Option<PanelDriver>,
+    /// Pares (proyecto, terminal) que el driver ya conoce. Solo duran mientras se ve el diálogo.
+    codex_approvals: Vec<(String, String)>,
     panel_rx: Option<std::sync::mpsc::Receiver<Event>>,
     snapshot: Option<Snapshot>,
     conversation_check_running: bool,
@@ -610,6 +612,7 @@ impl WorkspaceView {
             rename_focus: false,
             tab_menu: None,
             panel_driver: None,
+            codex_approvals: Vec::new(),
             panel_rx: None,
             snapshot: None,
             conversation_check_running: false,
