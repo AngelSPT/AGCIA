@@ -238,7 +238,7 @@ pub fn is_eligible(state: SessionState, has_pending: bool) -> bool {
 
 /// Equivalente sobre una [`SessionView`] (independiente de `agent`).
 pub fn view_eligible(view: &SessionView) -> bool {
-    is_eligible(view.state, view.pending.is_some())
+    is_eligible(view.queue_state(), view.pending.is_some())
 }
 
 fn valid_session_id(id: &str) -> bool {
@@ -330,7 +330,7 @@ impl<'a> SessionStatus<'a> {
         Self {
             session_id: &v.session_id,
             agent: v.agent,
-            state: v.state,
+            state: v.queue_state(),
             has_pending: v.pending.is_some(),
         }
     }
@@ -1094,7 +1094,7 @@ impl QueueBook {
             };
             if !hooks_ok.available(sv.agent)
                 || matches!(
-                    sv.state,
+                    sv.queue_state(),
                     SessionState::Unknown | SessionState::Error | SessionState::Ended
                 )
             {
@@ -1575,6 +1575,48 @@ mod tests {
             SessionState::WaitingInput,
             false
         )));
+    }
+
+    #[test]
+    fn fin_visible_codex_mantiene_la_cola_en_espera() {
+        use crate::panel::{ProjectRoot, SessionBook};
+        use crate::sessions::PaneProc;
+
+        let mut panel = SessionBook::new();
+        panel.set_projects(vec![ProjectRoot {
+            id: "p".into(),
+            path: "/tmp/p".into(),
+        }]);
+        panel.apply_fg(
+            &[PaneProc {
+                session: "p-0".into(),
+                command: "codex".into(),
+            }],
+            100,
+        );
+        panel.set_codex_done(&["p-0".into()], 200);
+        let mut snap = panel.snapshot();
+        let visible = &snap.projects[0].sessions[0];
+        let sid = "fg:codex:p-0";
+        assert_eq!(visible.state, SessionState::Done);
+        assert!(!view_eligible(visible));
+        snap.projects[0]
+            .sessions
+            .push(sv("cx-hook", AgentId::Codex, SessionState::Done, false));
+
+        let plan = plan_send_snapshot(&[sid, "cx-hook"], &snap, true);
+        assert_eq!(plan.now, ["cx-hook"]);
+        assert_eq!(plan.queued, [sid]);
+
+        let mut book = QueueBook::new();
+        book.enqueue(sid, "pendiente").unwrap();
+        book.enqueue("cx-hook", "listo").unwrap();
+        let ds = book.on_snapshot(&snap, true);
+        assert_eq!(ds.len(), 1);
+        assert_eq!(ds[0].session_id, "cx-hook");
+        let pending = book.queue(sid).unwrap();
+        assert!(!pending.in_flight);
+        assert_eq!(pending.items[0].text, "pendiente");
     }
 
     #[test]

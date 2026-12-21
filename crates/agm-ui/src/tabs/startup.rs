@@ -105,6 +105,14 @@ impl WorkspaceView {
         .detach();
         self.sync_projects();
         self.sync_codex_approvals(cx);
+        if self
+            .views
+            .iter()
+            .flat_map(|tab| tab.panes.values())
+            .any(|pane| pane.view.read(cx).codex_turn_done())
+        {
+            self.refresh_panel_fg(cx);
+        }
         self.refresh_project_info();
         if self.panel_active && !self.overlay_view() {
             self.sync_panel_visible(cx);
@@ -135,6 +143,32 @@ impl WorkspaceView {
         if panes != self.codex_approvals {
             driver.set_codex_approvals(panes.clone());
             self.codex_approvals = panes;
+        }
+    }
+
+    /// Publica la intersección entre el proceso validado y la evidencia de su terminal actual.
+    /// Al cerrarse una terminal o cambiar su pantalla, puede retirar una observación de inmediato.
+    pub(super) fn sync_codex_done(&mut self, foreground: Option<&HashSet<String>>, cx: &App) {
+        let Some(driver) = &self.panel_driver else {
+            return;
+        };
+        let mut panes: Vec<_> = self
+            .views
+            .iter()
+            .flat_map(|tab| tab.panes.values())
+            .filter(|pane| {
+                foreground.map_or_else(
+                    || self.codex_done.contains(&pane.session),
+                    |fg| fg.contains(&pane.session),
+                ) && pane.view.read(cx).codex_turn_done()
+            })
+            .map(|pane| pane.session.clone())
+            .collect();
+        panes.sort_unstable();
+        panes.dedup();
+        if panes != self.codex_done {
+            driver.set_codex_done(panes.clone());
+            self.codex_done = panes;
         }
     }
 
@@ -415,6 +449,7 @@ impl WorkspaceView {
         let gen = self.fg_gen;
         if sessions.is_empty() {
             driver.apply_fg(Vec::new());
+            self.sync_codex_done(None, cx);
             return;
         }
         let fg = self.cfg.fg.clone();
@@ -423,12 +458,29 @@ impl WorkspaceView {
                 .background_executor()
                 .spawn(async move { fg(&sessions) })
                 .await;
-            let _ = this.update(cx, |this, _cx| {
-                if this.fg_gen == gen {
-                    if let (Ok(procs), Some(d)) = (res, &this.panel_driver) {
-                        d.apply_fg(procs);
+            let _ = this.update(cx, |this, cx| {
+                if this.fg_gen != gen {
+                    return;
+                }
+                let mut codex = HashSet::new();
+                if let (Ok(procs), Some(d)) = (res, &this.panel_driver) {
+                    codex.extend(
+                        procs
+                            .iter()
+                            .filter(|p| {
+                                agm_core::agents::fg_agent(&p.command)
+                                    == Some(agm_core::claude::AgentId::Codex)
+                            })
+                            .map(|p| p.session.clone()),
+                    );
+                    d.apply_fg(procs);
+                    for pane in this.views.iter().flat_map(|tab| tab.panes.values()) {
+                        if !codex.contains(&pane.session) && pane.view.read(cx).codex_turn_done() {
+                            pane.view.update(cx, |v, _| v.reject_codex_turn());
+                        }
                     }
                 }
+                this.sync_codex_done(Some(&codex), cx);
             });
         })
         .detach();

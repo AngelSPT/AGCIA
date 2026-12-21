@@ -21,6 +21,7 @@ use crate::sessions::PaneProc;
 use crate::tree::{HelperPool, PoolHook, TmuxFail};
 pub use agm_proto::Decision;
 use agm_proto::{HookEvent, TranscriptCtx};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::Arc;
@@ -211,8 +212,9 @@ enum Msg {
     /// Story 166: procesos en primer plano de tmux (`codex` / `gemini` sin hooks).
     Fg(Vec<PaneProc>),
     CodexApprovals(Vec<(String, String)>),
+    CodexDone(Vec<String>),
     HooksChecked(usize, AgentHooks),
-    Projects(Vec<ProjectRoot>),
+    Projects(Vec<ProjectRoot>, HashMap<String, String>),
     Recheck(Option<Sender<PanelStatus>>),
     /// Story 45: «Descartar» una fila (acción local; no toca la sesión de `claude`).
     Dismiss(String),
@@ -255,7 +257,16 @@ impl PanelDriver {
 
     /// Fija las raíces de proyecto (pestañas abiertas); se llama en cada cambio de pestañas.
     pub fn set_projects(&self, projects: Vec<ProjectRoot>) {
-        let _ = self.tx.send(Msg::Projects(projects));
+        self.set_projects_with_panes(projects, HashMap::new());
+    }
+
+    /// Fija las raíces y el mapa de sesión tmux a pestaña propietaria.
+    pub fn set_projects_with_panes(
+        &self,
+        projects: Vec<ProjectRoot>,
+        pane_projects: HashMap<String, String>,
+    ) {
+        let _ = self.tx.send(Msg::Projects(projects, pane_projects));
     }
 
     /// Entrega un evento de hook directamente (puentes y pruebas; el camino normal es el pool).
@@ -299,6 +310,11 @@ impl PanelDriver {
     /// Actualiza todos los diálogos de permiso Codex visibles: cada par es `(project_id, tmux_session)`.
     pub fn set_codex_approvals(&self, panes: Vec<(String, String)>) {
         let _ = self.tx.send(Msg::CodexApprovals(panes));
+    }
+
+    /// Actualiza todas las sesiones tmux con evidencia visible de fin de turno de Codex.
+    pub fn set_codex_done(&self, panes: Vec<String>) {
+        let _ = self.tx.send(Msg::CodexDone(panes));
     }
 
     /// Vuelve a comprobar si los hooks están instalados (tras ejecutar `install-hooks`).
@@ -424,7 +440,7 @@ fn run(
                     changed_status = true;
                 }
             }
-            Ok(Msg::Projects(p)) => book.set_projects(p),
+            Ok(Msg::Projects(projects, panes)) => book.set_projects_with_panes(projects, panes),
             Ok(Msg::Visible(v)) => book.set_panel_visible(v),
             Ok(Msg::Refresh) => book.request_refresh(),
             Ok(Msg::Dismiss(id)) => {
@@ -510,6 +526,9 @@ fn run(
             }
             Ok(Msg::CodexApprovals(panes)) => {
                 book.set_codex_approvals(&panes, now);
+            }
+            Ok(Msg::CodexDone(panes)) => {
+                book.set_codex_done(&panes, now);
             }
             Ok(Msg::HooksChecked(id, h)) => {
                 // Si dos comprobaciones se solapan, solo la más reciente responde al diagnóstico.

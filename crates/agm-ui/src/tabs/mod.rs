@@ -269,6 +269,8 @@ pub struct WorkspaceView {
     panel_driver: Option<PanelDriver>,
     /// Pares (proyecto, terminal) que el driver ya conoce. Solo duran mientras se ve el diálogo.
     codex_approvals: Vec<(String, String)>,
+    /// Sesiones tmux validadas con evidencia de fin para el Panel.
+    codex_done: Vec<String>,
     panel_rx: Option<std::sync::mpsc::Receiver<Event>>,
     snapshot: Option<Snapshot>,
     conversation_check_running: bool,
@@ -613,6 +615,7 @@ impl WorkspaceView {
             tab_menu: None,
             panel_driver: None,
             codex_approvals: Vec::new(),
+            codex_done: Vec::new(),
             panel_rx: None,
             snapshot: None,
             conversation_check_running: false,

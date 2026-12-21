@@ -195,10 +195,22 @@ impl WorkspaceView {
         cx.notify();
     }
 
-    /// Las pestañas abiertas son las raíces de proyecto del modelo (mapeo de sesiones por `cwd`).
+    /// Envía las raíces de proyecto y la pestaña propietaria de cada terminal tmux.
     pub(super) fn sync_projects(&self) {
         if let Some(d) = &self.panel_driver {
-            d.set_projects(
+            let pane_projects = self
+                .ws
+                .tabs
+                .iter()
+                .zip(&self.views)
+                .flat_map(|(tab, group)| {
+                    group
+                        .panes
+                        .values()
+                        .map(|pane| (pane.session.clone(), tab.session.clone()))
+                })
+                .collect();
+            d.set_projects_with_panes(
                 self.ws
                     .tabs
                     .iter()
@@ -211,6 +223,7 @@ impl WorkspaceView {
                         },
                     })
                     .collect(),
+                pane_projects,
             );
         }
     }

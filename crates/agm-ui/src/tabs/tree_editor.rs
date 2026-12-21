@@ -695,6 +695,10 @@ impl WorkspaceView {
             TermEvent::OpenLink(t) => this.open_target(t.clone(), cx),
             TermEvent::StartDone => this.pane_start_done(v.entity_id(), cx),
             TermEvent::CodexApprovalChanged => this.sync_codex_approvals(cx),
+            TermEvent::CodexTurnChanged => {
+                this.sync_codex_done(None, cx);
+                this.refresh_panel_fg(cx);
+            }
         })
         .detach();
         view

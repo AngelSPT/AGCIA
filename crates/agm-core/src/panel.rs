@@ -44,7 +44,7 @@
 //!
 //! Política de sondeo «por eventos» (S51): ver [`SessionBook::reconcile_due`]. Con el Panel visible y una sesión `Working`/`WaitingPermission`
 //! la reconciliación se pide cada 30 s; con el Panel oculto y en reposo, nunca.
-use crate::agents::{fg_agent_session, FG_SESSION_PREFIX};
+use crate::agents::{fg_agent, fg_session_id, FG_SESSION_PREFIX};
 use crate::claude::{AgentId, AgentSession, AgentState, Kind, Parsed};
 use crate::model::to_wsl;
 use crate::sessions::PaneProc;
@@ -187,6 +187,8 @@ pub struct Session {
     pub session_id: String,
     pub agent: AgentId,
     pub cwd: String,
+    /// El cwd de `apply_fg_with_cwds` tiene prioridad sobre la pestaña de la terminal.
+    fg_explicit_cwd: bool,
     /// `ProjectRoot::id` al que pertenece; `None` = sesión «externa» (S8).
     pub project: Option<String>,
     pub state: SessionState,
@@ -347,6 +349,20 @@ pub struct ProjectView {
 }
 
 impl SessionView {
+    /// Estado para la cola. Una fila fg reconciliada de Codex sigue en Working
+    /// aunque la evidencia visual de la terminal permita mostrarla en Done.
+    pub fn queue_state(&self) -> SessionState {
+        if self.state == SessionState::Done
+            && self.agent == AgentId::Codex
+            && self.source == Source::Reconciled
+            && self.session_id.starts_with("fg:codex:")
+        {
+            SessionState::Working
+        } else {
+            self.state
+        }
+    }
+
     /// Una pregunta requiere una señal explícita del proveedor. El reposo se representa como `Done`.
     pub fn needs_attention(&self) -> bool {
         SessionState::ATTENTION.contains(&self.state)
@@ -482,9 +498,12 @@ pub struct SessionBook {
     /// Story 151: sesiones cuyo contexto hay que (re)pedir (`Stop`, `SessionStart`, Panel a visible). Sin plazo: solo eventos.
     ctx_want: std::collections::BTreeSet<String>,
     projects: Vec<ProjectRoot>,
+    pane_projects: HashMap<String, String>,
     sessions: BTreeMap<String, Session>,
     /// Superposición efímera de diálogos Codex; no forma parte de las sesiones reales.
     codex_approvals: BTreeMap<String, Session>,
+    /// Inicio de la evidencia visual de fin por fila fg de Codex.
+    codex_done: HashMap<String, u64>,
     last_global_seq: Option<u64>,
     hook_epoch: u64,
     gap: bool,
@@ -579,6 +598,7 @@ impl Session {
             session_id: id.to_string(),
             agent: AgentId::Claude,
             cwd: cwd.to_string(),
+            fg_explicit_cwd: false,
             project: None,
             state: SessionState::Unknown,
             since_ms: now,
@@ -617,6 +637,11 @@ impl Session {
     /// ¿Oculta por «Descartar» (sin hooks posteriores)?
     fn hidden(&self) -> bool {
         self.dismissed_at.is_some_and(|d| self.events <= d)
+    }
+    fn accepts_codex_done(&self) -> bool {
+        self.agent == AgentId::Codex
+            && self.source == Source::Reconciled
+            && self.state == SessionState::Working
     }
     fn enter(&mut self, st: SessionState, now: u64) {
         if self.state != st {
@@ -717,11 +742,28 @@ impl SessionBook {
 
     /// Fija las raíces de proyecto (pestañas abiertas) y vuelve a mapear todas las sesiones.
     pub fn set_projects(&mut self, projects: Vec<ProjectRoot>) {
+        self.set_projects_with_panes(projects, HashMap::new());
+    }
+
+    /// Fija también el proyecto propietario de cada sesión de terminal tmux.
+    pub fn set_projects_with_panes(
+        &mut self,
+        projects: Vec<ProjectRoot>,
+        pane_projects: HashMap<String, String>,
+    ) {
         self.projects = projects;
-        let map: Vec<(String, Option<String>)> = self
+        self.pane_projects = pane_projects;
+        let map: Vec<_> = self
             .sessions
             .values()
             .map(|s| {
+                if s.agent == AgentId::Codex && s.source == Source::Reconciled {
+                    if let Some(pane) = s.session_id.strip_prefix("fg:codex:") {
+                        let explicit_cwd = if s.fg_explicit_cwd { &s.cwd } else { "" };
+                        let (cwd, project) = self.fg_location(s.agent, pane, explicit_cwd);
+                        return (s.session_id.clone(), project, Some(cwd));
+                    }
+                }
                 let p = self.project_of(&s.cwd).or_else(|| {
                     s.session_id
                         .starts_with(FG_SESSION_PREFIX)
@@ -733,14 +775,43 @@ impl SessionBook {
                         })
                         .flatten()
                 });
-                (s.session_id.clone(), p)
+                (s.session_id.clone(), p, None)
             })
             .collect();
-        for (id, p) in map {
+        for (id, p, cwd) in map {
             if let Some(s) = self.sessions.get_mut(&id) {
                 s.project = p;
+                if let Some(cwd) = cwd {
+                    s.cwd = cwd;
+                }
             }
         }
+    }
+
+    fn fg_location(
+        &self,
+        agent: AgentId,
+        tmux_session: &str,
+        explicit_cwd: &str,
+    ) -> (String, Option<String>) {
+        if !explicit_cwd.is_empty() {
+            return (explicit_cwd.to_owned(), self.project_of(explicit_cwd));
+        }
+        if agent == AgentId::Codex {
+            if let Some(root) = self
+                .pane_projects
+                .get(tmux_session)
+                .and_then(|id| self.projects.iter().find(|r| r.id == *id))
+            {
+                return (root.path.clone(), Some(root.id.clone()));
+            }
+        }
+        self.project_for_pane(tmux_session)
+            .map(|r| {
+                let project = self.project_of(&r.path).unwrap_or_else(|| r.id.clone());
+                (r.path.clone(), Some(project))
+            })
+            .unwrap_or_default()
     }
 
     /// Busca el proyecto dueño de una sesión tmux (`id == tmux_session`, o `<slug>-<n>` único).
@@ -1521,33 +1592,19 @@ impl SessionBook {
             }
         }
         let mut seen_fg: HashSet<String> = HashSet::new();
+        let mut valid_done = HashSet::new();
         for proc in procs {
+            let Some(agent) = fg_agent(&proc.command) else {
+                continue;
+            };
             let explicit_cwd = cwds.get(&proc.session).map(String::as_str).unwrap_or("");
-            let matched_root = if explicit_cwd.is_empty() {
-                self.project_for_pane(&proc.session)
-                    .map(|r| (r.id.clone(), r.path.clone()))
-            } else {
-                None
-            };
-            let cwd = if !explicit_cwd.is_empty() {
-                explicit_cwd.to_string()
-            } else {
-                matched_root
-                    .as_ref()
-                    .map(|(_, p)| p.clone())
-                    .unwrap_or_default()
-            };
-            let Some(a) = fg_agent_session(proc, &cwd) else {
-                continue;
-            };
-            let Some(id) = a.session_id.clone() else {
-                continue;
-            };
-            let project = self
-                .project_of(&cwd)
-                .or_else(|| matched_root.map(|(pid, _)| pid));
+            let (cwd, project) = self.fg_location(agent, &proc.session, explicit_cwd);
+            let id = fg_session_id(agent, &proc.session);
+            if agent == AgentId::Codex && self.codex_done.contains_key(&id) {
+                valid_done.insert(id.clone());
+            }
             if let Some(ref proj) = project {
-                if let Some(rem) = hook_counts.get_mut(&(a.agent, proj.clone())) {
+                if let Some(rem) = hook_counts.get_mut(&(agent, proj.clone())) {
                     if *rem > 0 {
                         *rem -= 1;
                         continue; // ya hay sesión con hooks para este agente/proyecto
@@ -1558,21 +1615,23 @@ impl SessionBook {
             match self.sessions.get_mut(&id) {
                 Some(s) => {
                     s.last_seen_ms = now;
-                    s.agent = a.agent;
+                    s.agent = agent;
                     s.project = project;
-                    if !cwd.is_empty() {
+                    if !cwd.is_empty() || agent == AgentId::Codex {
                         s.cwd = cwd;
                     }
                     if s.source == Source::Reconciled {
+                        s.fg_explicit_cwd = !explicit_cwd.is_empty();
                         s.enter(SessionState::Working, now);
                     }
                 }
                 None => {
                     let mut s = Session::new(&id, &cwd, now, self.hook_epoch);
-                    s.agent = a.agent;
+                    s.agent = agent;
                     s.source = Source::Reconciled;
+                    s.fg_explicit_cwd = !explicit_cwd.is_empty();
                     s.project = project;
-                    s.name = a.name;
+                    s.name = Some(proc.session.clone());
                     s.last_seen_ms = now;
                     s.state = SessionState::Working;
                     self.sessions.insert(id, s);
@@ -1589,6 +1648,28 @@ impl SessionBook {
                 s.clear_pending();
             }
         }
+        self.codex_done.retain(|id, _| valid_done.contains(id));
+        before != self.views()
+    }
+
+    /// Sustituye las sesiones tmux con evidencia visual de fin de turno de Codex.
+    /// La observación puede llegar antes de que se reconcilie la fila.
+    pub fn set_codex_done(&mut self, panes: &[String], now: u64) -> bool {
+        let before = self.views();
+        let next: HashMap<_, _> = panes
+            .iter()
+            .map(|tmux| {
+                let id = fg_session_id(AgentId::Codex, tmux);
+                let since = self.codex_done.get(&id).copied().unwrap_or(now);
+                (id, since)
+            })
+            .collect();
+        for id in self.codex_done.keys().filter(|id| !next.contains_key(*id)) {
+            if let Some(s) = self.sessions.get_mut(id).filter(|s| s.accepts_codex_done()) {
+                s.since_ms = now;
+            }
+        }
+        self.codex_done = next;
         before != self.views()
     }
 
@@ -1598,7 +1679,7 @@ impl SessionBook {
         let before = self.views();
         let mut next = BTreeMap::new();
         for (project, tmux) in panes {
-            let id = format!("fg:codex:{tmux}");
+            let id = fg_session_id(AgentId::Codex, tmux);
             let Some(root) = self.projects.iter().find(|p| p.id == *project) else {
                 continue;
             };
@@ -1664,6 +1745,14 @@ impl SessionBook {
             .collect();
         let view = |s: &Session| {
             let mut v = s.view();
+            if let Some(since) = self
+                .codex_done
+                .get(&s.session_id)
+                .filter(|_| s.accepts_codex_done())
+            {
+                v.state = SessionState::Done;
+                v.since_ms = (*since).max(s.since_ms);
+            }
             if v.agent == AgentId::Codex && v.pid.is_some_and(|pid| shared.contains(&pid)) {
                 v.pid = None;
             }
@@ -4799,5 +4888,179 @@ mod tests {
             .unwrap();
         assert_eq!(fg.state, St::Working);
         assert_eq!(fg.since_ms, T0);
+    }
+
+    #[test]
+    fn fin_visible_codex_se_proyecta_por_terminal_y_persiste_al_refrescar() {
+        let mut b = SessionBook::new();
+        b.set_projects(vec![ProjectRoot {
+            id: "p".into(),
+            path: "/home/a/p".into(),
+        }]);
+        let panes = ["p-0".into(), "p-1".into(), "p-2".into()];
+        let procs = crate::sessions::parse_fg("p-0 0 codex\np-1 0 codex\np-2 0 gemini\n", &panes);
+
+        assert!(!b.set_codex_done(&["p-0".into(), "p-2".into(), "absent".into()], T0));
+        assert_eq!(b.snapshot().live().count(), 0);
+        assert!(b.apply_fg(&procs, T0 + 1));
+        let snapshot = b.snapshot();
+        let project = &snapshot.projects[0];
+        assert_eq!(project.state, Some(St::Working));
+        let done = project
+            .sessions
+            .iter()
+            .find(|s| s.state == St::Done)
+            .unwrap();
+        assert_eq!(done.session_id, "fg:codex:p-0");
+        let underlying = b.get(&done.session_id).unwrap();
+        assert_eq!(underlying.state, St::Working);
+        assert_eq!(done.turn, underlying.view().turn);
+        assert_eq!(snapshot.count(St::Working), 2);
+        let since = done.since_ms;
+
+        assert!(!b.set_codex_done(&["p-0".into()], T0 + 2));
+        assert!(!b.apply_fg(&procs, T0 + 3));
+        let snapshot = b.snapshot();
+        assert_eq!(
+            snapshot
+                .live()
+                .find(|s| s.state == St::Done)
+                .unwrap()
+                .since_ms,
+            since
+        );
+
+        assert!(b.set_codex_done(&["p-1".into()], T0 + 4));
+        let snapshot = b.snapshot();
+        assert_eq!(
+            snapshot
+                .live()
+                .find(|s| s.state == St::Done)
+                .unwrap()
+                .session_id,
+            "fg:codex:p-1"
+        );
+        let working = snapshot
+            .live()
+            .find(|s| s.session_id == "fg:codex:p-0")
+            .unwrap();
+        assert_eq!(working.state, St::Working);
+        assert_eq!(working.since_ms, T0 + 4);
+    }
+
+    #[test]
+    fn atribucion_fg_codex_usa_la_pestana_de_la_terminal_con_raices_identicas() {
+        let mut b = SessionBook::new();
+        let roots = vec![
+            ProjectRoot {
+                id: "primera-0".into(),
+                path: "/home/a/p".into(),
+            },
+            ProjectRoot {
+                id: "personalizada-0".into(),
+                path: "/home/a/p".into(),
+            },
+        ];
+        let panes = ["project-0".into(), "otra-0".into(), "externa-0".into()];
+        let procs = crate::sessions::parse_fg(
+            "project-0 0 codex\notra-0 0 codex\nexterna-0 0 codex\n",
+            &panes,
+        );
+        let owners = |project: &str| {
+            HashMap::from([
+                ("project-0".into(), project.into()),
+                ("otra-0".into(), "primera-0".into()),
+            ])
+        };
+
+        b.set_projects_with_panes(roots.clone(), owners("personalizada-0"));
+        assert!(b.apply_fg(&procs, T0));
+        assert!(b.set_codex_done(&["project-0".into()], T0 + 1));
+        let snap = b.snapshot();
+        assert_eq!(snap.projects[0].state, Some(St::Working));
+        assert_eq!(snap.projects[1].state, Some(St::Done));
+        assert_eq!(
+            snap.projects[1].sessions[0].session_id,
+            "fg:codex:project-0"
+        );
+        assert_eq!(snap.external[0].session_id, "fg:codex:externa-0");
+
+        b.set_projects_with_panes(roots.clone(), owners("primera-0"));
+        let snap = b.snapshot();
+        assert_eq!(snap.projects[0].sessions.len(), 2);
+        assert!(snap.projects[1].sessions.is_empty());
+        assert_eq!(snap.count(St::Done), 1);
+
+        let cwd = HashMap::from([("project-0".into(), "/home/a/p/sub".into())]);
+        b.set_projects_with_panes(roots.clone(), owners("personalizada-0"));
+        assert!(b.apply_fg_with_cwds(&procs, &cwd, T0 + 2));
+        b.set_projects_with_panes(roots.clone(), owners("personalizada-0"));
+        let row = b.get("fg:codex:project-0").unwrap();
+        assert_eq!(row.project.as_deref(), Some("primera-0"));
+        assert_eq!(row.cwd, "/home/a/p/sub");
+
+        b.apply_fg(&procs, T0 + 3);
+        assert_eq!(b.snapshot().projects[1].state, Some(St::Done));
+        b.set_projects(roots);
+        let row = b.get("fg:codex:project-0").unwrap();
+        assert!(row.project.is_none());
+    }
+
+    #[test]
+    fn fin_visible_codex_respeta_permisos_y_hooks() {
+        let mut b = SessionBook::new();
+        b.set_projects(vec![ProjectRoot {
+            id: "p".into(),
+            path: "/home/a/p".into(),
+        }]);
+        let procs = crate::sessions::parse_fg("p-0 0 codex\n", &["p-0".into()]);
+        assert!(b.apply_fg(&procs, T0));
+        assert!(b.set_codex_done(&["p-0".into()], T0 + 1));
+        assert_eq!(b.snapshot().projects[0].state, Some(St::Done));
+        assert!(b.set_codex_approvals(&[("p".into(), "p-0".into())], T0 + 2));
+        assert_eq!(b.snapshot().projects[0].state, Some(St::WaitingPermission));
+        assert!(b.set_codex_approvals(&[], T0 + 3));
+        assert_eq!(b.snapshot().projects[0].state, Some(St::Done));
+
+        assert!(b.apply_hook(
+            &ev_agent(1, "codex", "notify", "codex/turn-started", "cx-real"),
+            T0 + 4,
+        ));
+        assert!(!b.set_codex_done(&["p-0".into()], T0 + 5));
+        assert!(!b.apply_fg(&procs, T0 + 6));
+        let snapshot = b.snapshot();
+        let live: Vec<_> = snapshot.live().collect();
+        assert_eq!(live.len(), 1);
+        assert_eq!(
+            (live[0].session_id.as_str(), live[0].state),
+            ("cx-real", St::Working)
+        );
+    }
+
+    #[test]
+    fn fin_visible_codex_se_descarta_al_cerrar_o_reemplazar_el_proceso() {
+        let mut b = SessionBook::new();
+        let panes = ["p-0".into()];
+        let codex = crate::sessions::parse_fg("p-0 0 codex\n", &panes);
+        let shell = crate::sessions::parse_fg("p-0 0 bash\n", &panes);
+        let gemini = crate::sessions::parse_fg("p-0 0 gemini\n", &panes);
+        for (i, replacement) in [shell.as_slice(), gemini.as_slice(), &[]]
+            .into_iter()
+            .enumerate()
+        {
+            let now = T0 + i as u64 * 10;
+            b.apply_fg(&codex, now);
+            assert!(b.set_codex_done(&panes, now + 1));
+            assert!(b.apply_fg(replacement, now + 2));
+            assert!(b.apply_fg(&codex, now + 3));
+            assert_eq!(b.snapshot().count(St::Done), 0);
+            assert_eq!(b.snapshot().count(St::Working), 1);
+        }
+
+        // La UI también retira la observación al cerrar la terminal, antes del siguiente listado.
+        assert!(b.set_codex_done(&panes, T0 + 31));
+        assert!(b.set_codex_done(&[], T0 + 32));
+        assert!(!b.apply_fg(&codex, T0 + 33));
+        assert_eq!(b.snapshot().count(St::Done), 0);
     }
 }

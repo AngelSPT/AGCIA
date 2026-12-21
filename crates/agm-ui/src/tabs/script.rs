@@ -234,6 +234,20 @@ impl WorkspaceView {
                     self.notice.as_deref().and_then(|s| s.strip_prefix("Atención · ")),
                 ));
             }
+            // QA 186. Solo el estado del proyecto y los contadores, sin texto de la terminal.
+            "turnstate" => {
+                let project = self.snapshot.as_ref().and_then(|s| s.projects.first());
+                let count = |state| {
+                    project.map_or(0, |p| p.live().filter(|s| s.state == state).count())
+                };
+                (self.cfg.log)(format!(
+                    "script: turno proyecto={:?} trabajando={} terminadas={} permisos={}",
+                    project.and_then(|p| p.state),
+                    count(SessionState::Working),
+                    count(SessionState::Done),
+                    count(SessionState::WaitingPermission),
+                ));
+            }
             "panelkey" => {
                 self.panel_key(arg, cx);
             }

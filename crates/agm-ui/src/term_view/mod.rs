@@ -34,6 +34,7 @@ mod bar;
 #[cfg(feature = "test-hooks")]
 mod bench;
 mod codex_approval;
+mod codex_turn;
 mod drag_sel;
 mod input;
 mod links;
@@ -125,6 +126,8 @@ pub enum TermEvent {
     StartDone,
     /// Apareció o desapareció el diálogo de comando de Codex.
     CodexApprovalChanged,
+    /// Cambió la evidencia visible de fin de turno en Codex.
+    CodexTurnChanged,
 }
 
 /// Reabre el cliente tmux de ESTE panel (`new -A` a la misma sesión): nunca crea otra sesión ni toca el proceso del panel.
@@ -204,6 +207,7 @@ pub struct TermView {
     launch_agent: Option<AgentId>,
     approval: codex_approval::Approval,
     approval_seq: u64,
+    codex_turn: codex_turn::Observation,
     /// Detección del panel muerto (máquina pura de `agm-core`: consultas puntuales, sin sondeo).
     watch: agm_core::empty::DeadWatch,
     /// Se envió una orden (Enter) y aún no se programó la comprobación diferida; ver `arm_probe`.
@@ -401,6 +405,7 @@ impl TermView {
             launch_agent: cfg.launch_agent,
             approval: Default::default(),
             approval_seq: 0,
+            codex_turn: Default::default(),
             watch: Default::default(),
             input_tx: None,
             probe_active: false,
@@ -503,6 +508,7 @@ impl TermView {
     /// Se pidió `respawn-pane`: esperar la respuesta de tmux con una marca nueva.
     pub(crate) fn begin_respawn(&mut self, nonce: String, resume: bool, cx: &mut Context<Self>) {
         self.clear_codex_approval(cx);
+        self.clear_codex_turn(cx);
         self.nonce = nonce;
         self.resume_attempt = resume.then_some(true);
         self.watch.begin_respawn();
@@ -614,6 +620,7 @@ impl TermView {
         match res.outcome {
             Outcome::Died(code) => {
                 self.clear_codex_approval(cx);
+                self.clear_codex_turn(cx);
                 self.ended = Some(agm_core::empty::ended_message(code, self.resume_attempt));
                 #[cfg(feature = "test-hooks")]
                 if let Some(message) = &self.ended {
@@ -788,6 +795,7 @@ impl TermView {
         ) else {
             return;
         };
+        self.clear_codex_turn(cx);
         let (cols, rows) = {
             let l = self.layout.lock_ok();
             if l.cols == 0 {
@@ -948,6 +956,7 @@ impl TermView {
                 self.last_wake = Instant::now();
                 self.check_dead(cx);
                 self.check_codex_approval(cx);
+                self.check_codex_turn(cx);
                 cx.notify();
             }
             // Una sola comprobación por ráfaga de Enter (`probe_active`); un panel muerto sin línea de tmux no emite salida,
@@ -1001,6 +1010,7 @@ impl TermView {
                 self.sync_focus_now();
                 self.probe_on_attach(cx);
                 self.check_codex_approval(cx);
+                self.check_codex_turn(cx);
                 cx.notify();
             }
             Msg::Bar => self.bar_pump(cx),
@@ -1009,6 +1019,7 @@ impl TermView {
                 self.log(format!("pty: error al abrir: {e}"));
                 *self.status.lock_ok() = format!("No se pudo abrir el terminal: {e}");
                 self.ended = Some(format!("No se pudo abrir la sesión: {e}"));
+                self.clear_codex_turn(cx);
                 cx.emit(TermEvent::StartDone);
                 cx.notify();
             }
@@ -1063,7 +1074,9 @@ impl TermView {
                     cx.background_executor().timer(wait).await;
                     let _ = this.update(cx, |v, cx| {
                         v.sync_timer = None;
-                        v.with_session(|s| s.term.lock_ok().poll_sync());
+                        if v.with_session(|s| s.term.lock_ok().poll_sync()) == Some(true) {
+                            v.check_codex_turn(cx);
+                        }
                         cx.notify();
                     });
                 })

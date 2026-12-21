@@ -383,3 +383,4 @@ Sin cierre con mediciones: por orden del usuario (2026-12-01, S321) el rendimien
 | 183 | [pegado-agentes](183-pegado-agentes.md) | FR-123 | 158 | [QA 183](../qa/183.md) | completada |
 | 184 | [tierra](184-tierra.md) | FR-124 | 182 | [QA 184](../qa/184.md) | completada |
 | 185 | [permiso-codex](185-permiso-codex.md) | FR-108 | — | [QA 185](../qa/185.md) | completada |
+| 186 | [fin-turno-codex](186-fin-turno-codex.md) | FR-108 | 185 | [QA 186](../qa/186.md) | completada |

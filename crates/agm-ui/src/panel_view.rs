@@ -1697,6 +1697,9 @@ mod tests {
         assert!(super::is_fg_session(&fg_codex));
         assert_eq!(super::session_state_text(&fg_codex), "◐ en ejecución");
         assert_eq!(super::session_hint(&fg_codex), Some("sin hooks"));
+        fg_codex.state = SessionState::Done;
+        assert_eq!(super::session_state_text(&fg_codex), "✓ Terminado");
+        assert_eq!(super::session_hint(&fg_codex), Some("sin hooks"));
         fg_codex.state = SessionState::WaitingPermission;
         assert_eq!(super::session_state_text(&fg_codex), "◆ Esperando permiso");
         assert_eq!(

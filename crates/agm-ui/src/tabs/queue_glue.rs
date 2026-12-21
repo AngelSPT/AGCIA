@@ -311,6 +311,27 @@ impl PromptDestination {
     }
 }
 
+impl SendTarget {
+    fn from_session(
+        project_id: &str,
+        project_name: &str,
+        session: &SessionView,
+        queue: Option<&SessionQueue>,
+        checked: bool,
+    ) -> Self {
+        Self {
+            dest: PromptDestination::from_session(project_id, session),
+            project_name: project_name.to_owned(),
+            session_name: panel_view::session_name(session),
+            state: session.queue_state(),
+            has_pending: session.pending.is_some(),
+            queue_len: queue.map_or(0, |q| q.len()),
+            in_flight: queue.is_some_and(|q| q.in_flight),
+            checked,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct PaneCandidate {
     id: PaneId,
@@ -582,17 +603,13 @@ impl WorkspaceView {
                 .map(title)
                 .unwrap_or_else(|| p.id.clone());
             for s in p.live() {
-                let q = book.queue(&s.session_id);
-                out.push(SendTarget {
-                    dest: PromptDestination::from_session(&p.id, s),
-                    project_name: pname.clone(),
-                    session_name: panel_view::session_name(s),
-                    state: s.state,
-                    has_pending: s.pending.is_some(),
-                    queue_len: q.map_or(0, |x| x.len()),
-                    in_flight: q.is_some_and(|x| x.in_flight),
-                    checked: self.panel_checked.contains(&s.session_id),
-                });
+                out.push(SendTarget::from_session(
+                    &p.id,
+                    &pname,
+                    s,
+                    book.queue(&s.session_id),
+                    self.panel_checked.contains(&s.session_id),
+                ));
             }
         }
         out
@@ -714,7 +731,7 @@ impl WorkspaceView {
             .map(title)
             .unwrap_or_else(|| proj_id.to_string());
         let session_name = panel_view::session_name(sv);
-        let (agent, state, has_pending) = (sv.agent, sv.state, sv.pending.is_some());
+        let (agent, state, has_pending) = (sv.agent, sv.queue_state(), sv.pending.is_some());
         let queue = self.queues.queue(sid);
         let status = self.panel_status.clone();
         let can_install = self.cfg.helper.is_some();
@@ -844,7 +861,7 @@ impl WorkspaceView {
                 .as_ref()
                 .and_then(|s| find_project_session(s, &sid))
                 .map_or((SessionState::Unknown, false), |(_, sv)| {
-                    (sv.state, sv.pending.is_some())
+                    (sv.queue_state(), sv.pending.is_some())
                 });
             let status = self.panel_status.clone();
             v.update(cx, |v, cx| v.sync(q, st, pend, &status, cx));
@@ -1307,7 +1324,7 @@ impl WorkspaceView {
 mod tests {
     use super::{
         listed_pid, pane_matches_agent, write_verified, DeliveryMode, DeliveryRequest,
-        PaneCandidate, PromptDestination, QueueBackend, VerifiedTarget,
+        PaneCandidate, PromptDestination, QueueBackend, SendTarget, VerifiedTarget,
     };
     use agm_core::claude::{parse_agents, AgentId, AgentState};
     use agm_core::layout::PaneKind;
@@ -1336,6 +1353,27 @@ mod tests {
     }
 
     const DIRECT: DeliveryMode = DeliveryMode::Immediate { had_hooks: true };
+
+    #[test]
+    fn solo_listas_no_marca_el_fin_visual_de_codex() {
+        use agm_core::promptq::{is_eligible, plan_send};
+
+        let mut visible = sv("fg:codex:p-0", AgentId::Codex, SessionState::Done);
+        visible.source = Source::Reconciled;
+        let ready = sv("cx-hook", AgentId::Codex, SessionState::Done);
+        let targets = [&visible, &ready]
+            .map(|session| SendTarget::from_session("p", "Proyecto", session, None, false));
+        let selected: Vec<_> = targets
+            .iter()
+            .filter(|t| is_eligible(t.state, t.has_pending))
+            .map(|t| t.dest.session_id.as_str())
+            .collect();
+        assert_eq!(selected, ["cx-hook"]);
+        let plan = plan_send(&selected, targets.iter().map(SendTarget::as_status), true);
+        assert_eq!(plan.now, ["cx-hook"]);
+        assert!(plan.queued.is_empty());
+        assert!(plan.skipped.is_empty());
+    }
 
     #[test]
     fn confirmar_otro_envio_no_borra_borradores_llegados_durante_el_dialogo() {

@@ -391,6 +391,14 @@ impl WorkspaceView {
         if !self.codex_approvals.is_empty() {
             self.sync_codex_approvals(cx);
         }
+        if !self.codex_done.is_empty() {
+            let before = self.codex_done.len();
+            self.sync_codex_done(None, cx);
+            if self.codex_done.len() < before {
+                // Al retirar la vista hay que retirar también su fila de proceso.
+                self.refresh_panel_fg(cx);
+            }
+        }
         self.focus_pending = true;
         cx.notify();
     }
