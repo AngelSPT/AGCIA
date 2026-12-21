@@ -13,6 +13,7 @@
 //! (mata su sesión tmux) · `Ctrl+Shift+L` «Abrir Claude aquí» (story 40: panel `claude` nuevo, repartido como el «+»; las pestañas nuevas
 //! abren un shell, sin `claude`) · `Alt+Shift+flechas` mover el foco · arrastrar un separador redimensiona.
 mod attention;
+mod cli_open;
 mod close_recover;
 mod diag_glue;
 mod git_review;
@@ -302,6 +303,7 @@ pub struct WorkspaceView {
     /// hasta que llega el sondeo; `opening_view` = la que ocupa el área principal.
     openings: Openings,
     opening_view: Option<u64>,
+    opening_files: HashMap<u64, Vec<String>>,
     /// `--open` pendientes de lanzar (se abren en el primer render posterior a `go_live`, ya con la ventana visible).
     start_open: Vec<String>,
     /// Story 95 (FR-74 b): planificador del arranque escalonado y deadline del único temporizador armado (solo con cola).
@@ -625,6 +627,7 @@ impl WorkspaceView {
             pick_gen: 0,
             openings: Openings::default(),
             opening_view: None,
+            opening_files: HashMap::new(),
             start_open,
             start_q: start_queue::StartQueue::from_env(),
             start_timer: None,

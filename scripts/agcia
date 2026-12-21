@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Lanzador WSL para agcia.exe. Convierte cada ruta desde el cwd de esta terminal.
+set -euo pipefail
+
+if ! app=$(command -v agcia.exe); then
+    if ! local_appdata=$(cd /mnt/c && cmd.exe /d /c 'echo %LOCALAPPDATA%' 2>/dev/null); then
+        printf '%s\n' 'AGCIA: no se pudo localizar la instalación de Windows.' >&2
+        exit 2
+    fi
+    app="$(wslpath -u "${local_appdata%$'\r'}")/Programs/AGCIA/agcia.exe"
+fi
+if [[ ! -x $app ]]; then
+    printf 'AGCIA: no se encontró el ejecutable en %s.\n' "$app" >&2
+    exit 2
+fi
+
+args=()
+only_paths=false
+while (($#)); do
+    path=$1
+    shift
+    if ! "$only_paths"; then
+        case $path in
+            --)
+                only_paths=true
+                args+=(--)
+                continue
+                ;;
+            --open)
+                args+=(--open)
+                (($#)) || { printf '%s\n' 'AGCIA: --open requiere una carpeta.' >&2; exit 2; }
+                path=$1
+                shift
+                ;;
+            --cmd|--cwd|--session|--socket|--ready-file|--bench|--n|--out|--reps|--file|--variant|--remote-file)
+                args+=("$path")
+                (($#)) || { printf 'AGCIA: %s requiere un argumento.\n' "$path" >&2; exit 2; }
+                args+=("$1")
+                shift
+                continue
+                ;;
+            -*)
+                args+=("$path")
+                continue
+                ;;
+        esac
+    fi
+    case $path in
+        [a-zA-Z]:[\\/]*|\\\\*|//*) args+=("$path") ;;
+        *)
+            if [[ -z $path ]] || ! translated=$(wslpath -aw -- "$path"); then
+                printf 'AGCIA: ruta no válida: %s\n' "$path" >&2
+                exit 2
+            fi
+            args+=("$translated")
+            ;;
+    esac
+done
+exec "$app" "${args[@]}"

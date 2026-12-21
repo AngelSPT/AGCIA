@@ -47,6 +47,7 @@ impl WorkspaceView {
                     .openings
                     .fail(gen, "la apertura tardó demasiado".into())
                 {
+                    this.opening_files.remove(&gen);
                     (this.cfg.log)(format!("apertura gen {gen}: sin respuesta tras el tope"));
                     cx.notify();
                 }
@@ -74,6 +75,7 @@ impl WorkspaceView {
             ));
             return;
         };
+        let files = self.opening_files.remove(&gen).unwrap_or_default();
         let probe = match res {
             Ok(p) if p.dir_ok => p,
             Ok(_) => {
@@ -93,12 +95,32 @@ impl WorkspaceView {
         self.openings.complete(gen);
         // Si el usuario sigue mirando la pestaña «abriendo…», la nueva pestaña toma su sitio; si cambió de pestaña durante la
         // espera, su vista no se le quita (la pestaña nueva queda al final).
-        let viewing = self.opening_view == Some(gen);
+        let viewing = self.opening_shown() == Some(gen);
         let keep = (!viewing).then_some(self.ws.active);
-        if viewing {
+        if self.opening_view == Some(gen) {
             self.opening_view = None;
         }
-        self.finish_open_tab(&o.path, &probe.live, keep, window, cx);
+        if files.is_empty() {
+            self.finish_open_tab(&o.path, &probe.live, keep, window, cx);
+            return;
+        }
+        if self.gate.blocked() {
+            self.cli_open_notice(format!("Cierra el diálogo antes de abrir {}", o.path), cx);
+            return;
+        }
+        let focus_pending = self.focus_pending;
+        if files
+            .iter()
+            .any(|path| self.cli_file_target(path).is_none())
+        {
+            self.finish_open_tab(&o.path, &probe.live, keep, window, cx);
+        }
+        for path in files {
+            self.open_cli_file(&path, viewing, cx);
+        }
+        if !viewing {
+            self.focus_pending = focus_pending;
+        }
     }
 
     /// Reintentar una apertura fallida.
@@ -110,6 +132,7 @@ impl WorkspaceView {
 
     /// Cierra una pestaña «abriendo…» o fallida: el resultado que llegue después se descarta.
     pub(super) fn close_opening(&mut self, gen: u64, cx: &mut Context<Self>) {
+        self.opening_files.remove(&gen);
         if let Some(o) = self.openings.cancel(gen) {
             (self.cfg.log)(format!("apertura de {} cancelada (gen {gen})", o.path));
         }

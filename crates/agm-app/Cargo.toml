@@ -26,9 +26,13 @@ agm-git.workspace = true
 agm-ui.workspace = true
 # Story 103 (S213): `main` fija el tema activo antes de abrir la ventana.
 agm-theme.workspace = true
+futures.workspace = true
+getrandom = { version = "0.3", features = ["std"] }
+serde_json = "1"
+tempfile = "3"
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_System_SystemInformation", "Win32_System_Console"] }
+windows = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_System_SystemInformation", "Win32_System_Console", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(windows)'.build-dependencies]
 embed-resource = "3"

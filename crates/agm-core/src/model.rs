@@ -398,9 +398,15 @@ impl Workspace {
     /// el UNC de WSL coinciden; en Linux se distingue mayúsculas). Story 43.
     pub fn find_open(&self, input: &str) -> Option<usize> {
         let k = crate::folders::key(input)?;
-        self.tabs
-            .iter()
-            .position(|t| crate::folders::key(&t.cwd).as_deref() == Some(&k))
+        self.tabs.iter().position(|t| {
+            // El cwd ya está resuelto. Un espacio al final pertenece a la carpeta Linux.
+            let key = if t.cwd.trim_end() == t.cwd {
+                crate::folders::key(&t.cwd)
+            } else {
+                crate::folders::key(&format!("{}/.", t.cwd))
+            };
+            key.as_deref() == Some(&k)
+        })
     }
 
     /// `open_or_focus` (story 43): si ya hay pestaña de esa carpeta la activa y devuelve `(índice, false)`; si no, abre
@@ -786,6 +792,22 @@ mod tests {
         assert_eq!(w.open_or_focus("/home/u/DOS", "c", &[], &[]), Ok((2, true)));
         assert!(w.open_or_focus("relativa", "c", &[], &[]).is_err());
         assert_eq!(w.tabs.len(), 3);
+    }
+
+    #[test]
+    fn open_or_focus_distingue_una_carpeta_linux_con_espacio_final() {
+        let mut w = Workspace::default();
+        let with_space = r"\\wsl.localhost\Ubuntu\home\u\proyecto \";
+        assert_eq!(w.open_or_focus(with_space, "c", &[], &[]), Ok((0, true)));
+        assert_eq!(
+            w.open_or_focus("/home/u/proyecto", "c", &[], &[]),
+            Ok((1, true))
+        );
+        assert_eq!(w.open_or_focus(with_space, "c", &[], &[]), Ok((0, false)));
+        assert_eq!(
+            w.open_or_focus("/home/u/proyecto", "c", &[], &[]),
+            Ok((1, false))
+        );
     }
 
     #[test]

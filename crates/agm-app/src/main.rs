@@ -2,7 +2,7 @@
 //! AGCIA (binario `agcia`, crate `agm-app`): arranque que une core y ui. Ventana + primer frame y, tras él, un terminal con `claude` (stories 03 y 05).
 //!
 //! Opciones: `--cmd <comando>` (por defecto `claude`), `--cwd <ruta Linux>` (por defecto el home de WSL),
-//! `--open <carpeta>` (repetible: una pestaña por carpeta, ruta Windows o Linux), `--no-tmux`, `--socket <nombre>` / `--session <nombre>` (tmux; por defecto `agm` / `agm-0`), `--no-term` (solo ventana),
+//! `<ruta>` abre un archivo o carpeta. `--open <carpeta>` es repetible. `--no-tmux`, `--socket <nombre>` / `--session <nombre>` (tmux; por defecto `agm` / `agm-0`), `--no-term` (solo ventana),
 //! `--bench latency [--n 200] [--out <json>]` (latencia NFR-2/3 con QPC interno, S22),
 //! `--bench throughput [--reps 5] [--file /tmp/agm100m.txt] [--variant <sufijo>] --out <prefijo.json>` (NFR-5: `cat` 100 MB y `seq`),
 //! `--remote-file <fichero>` (solo con `--features test-hooks`; modo remoto de verificación: `w`, `type`, `dump`, `sel`, `copy`, `clip`, `scrollup`, `quit`).
@@ -12,7 +12,10 @@
 //! `--ready-file` implica medir; `AGM_STATS=1` sin ruta solo lo deja en el log.
 #[macro_use]
 mod logging;
+mod cli_paths;
+mod instance;
 
+use agm_core::cli_open::OpenPath;
 use agm_core::diag::LockOk;
 use std::path::PathBuf;
 use std::time::Instant;
@@ -69,7 +72,7 @@ fn font_config() -> agm_ui::fonts::FontConfig {
 /// story 22 en `bench/results/` (ver `docs/compat-tui.md`). `AGM_TERM_FONT=cascadia|nerd` la anula solo para medir.
 const TERMINAL_NERD_FONT: bool = true;
 
-const HELP: &str = "AGCIA: gestor multiproyecto de terminales (WSL + tmux)\n\nUso: agcia [--open <carpeta>]... [--cmd <comando>] [--cwd <ruta>] [--no-tmux] [--no-term] [--version] [--licenses] [--register-notifications] [--uninstall-notifications] [--help]\n";
+const HELP: &str = "AGCIA: gestor multiproyecto de terminales (WSL + tmux)\n\nUso: agcia [opciones] [--] [ruta ...]\n\nCada ruta abre un archivo o una carpeta. Por ejemplo: agcia .\nOpciones: --open <carpeta>, --cmd <comando>, --cwd <ruta>, --no-tmux, --no-term, --version, --licenses, --register-notifications, --uninstall-notifications, --help\n";
 
 /// Avisos y licencias de las fuentes embebidas (OFL 1.1, MIT, Apache 2.0, CC BY 4.0); `agcia --licenses` los imprime.
 /// Incluye también los avisos del resaltado de sintaxis (story 54: two-face/bat/syntect y gramáticas), del `THIRD-PARTY-LICENSES` de la raíz.
@@ -79,16 +82,27 @@ const THIRD_PARTY_LICENSES: &str = concat!(
     include_str!("../../../THIRD-PARTY-LICENSES")
 );
 
-/// Escribe `--help`/`--version` en la consola del padre: el exe es de subsistema Windows (sin consola propia).
-fn print_info(text: &str) {
+/// El exe es del subsistema Windows y usa la consola del invocador para la CLI.
+fn attach_parent_console() {
     #[cfg(windows)]
     unsafe {
         use windows::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
         let _ = AttachConsole(ATTACH_PARENT_PROCESS);
     }
-    // Sin `print!`: con la salida cerrada (tubería rota, os error 232) haría panic. Aquí el error se ignora (QA 17 obs. 1).
+}
+
+fn print_info(text: &str) {
+    attach_parent_console();
+    // Una tubería cerrada no debe provocar un pánico (QA 17 obs. 1).
     use std::io::Write;
     let _ = std::io::stdout().write_all(text.as_bytes());
+}
+
+fn cli_fail(error: &str) -> ! {
+    use std::io::Write;
+    attach_parent_console();
+    let _ = writeln!(std::io::stderr(), "AGCIA: {error}");
+    std::process::exit(2);
 }
 
 /// Opciones de `--bench throughput` y del modo remoto (el bench y el modo remoto solo existen con `test-hooks`).
@@ -182,8 +196,19 @@ fn probe_open(socket: &str, path: &str) -> Result<agm_core::wslprobe::OpenProbe,
     let runner = RealWsl {
         distro: distro().to_string(),
     };
-    if p.starts_with('/') {
-        let r = open_probe(&runner, distro(), socket, Some(p))?;
+    #[cfg(windows)]
+    let unc = if cli_paths::is_wsl_unc(std::path::Path::new(p)) {
+        Some(
+            agm_core::model::to_wsl(distro(), p)
+                .ok_or_else(|| format!("ruta no disponible en WSL: {p}"))?,
+        )
+    } else {
+        None
+    };
+    #[cfg(not(windows))]
+    let unc: Option<String> = None;
+    if let Some(path) = unc.as_deref().or_else(|| p.starts_with('/').then_some(p)) {
+        let r = open_probe(&runner, distro(), socket, Some(path))?;
         return if r.dir_ok {
             Ok(r)
         } else {
@@ -228,6 +253,7 @@ fn pending_open_paths(open: &[String]) -> Vec<String> {
 fn resolve_launch(
     cli: agm_core::model::Cli,
     open: &[String],
+    has_positional: bool,
     no_term: bool,
 ) -> (agm_core::model::Launch, Option<PathBuf>) {
     use agm_core::state;
@@ -303,7 +329,8 @@ fn resolve_launch(
             );
         }
     }
-    if !open.is_empty() && l.persist && l.ws.tabs.len() == 1 && !loaded.existed {
+    if (has_positional || !open.is_empty()) && l.persist && l.ws.tabs.len() == 1 && !loaded.existed
+    {
         l.ws.tabs.clear(); // la pestaña por defecto sobra si el usuario pide carpetas concretas
     }
     // Story 94 (FR-71): ni `check_dir` ni `list_live` aquí (ejecutarían `wsl.exe` antes de la ventana). Las carpetas de
@@ -350,13 +377,6 @@ fn arr(v: &[f64]) -> String {
 
 fn main() {
     let t_main = Instant::now();
-    logging::init();
-    // Story 87 (FR-76): todo pánico (hilos, `Task` de GPUI) deja traza en agm.log; antes de crear la ventana.
-    agm_core::diag::install_panic_hook(|t| log!("{t}"));
-    #[cfg(windows)]
-    agm_core::diag::install_seh_logger(|t| log!("{t}"));
-    agm_core::ptywriter::set_log(|t| log!("{t}"));
-    agm_core::term::set_clipboard_log(|t| log!("{t}"));
     let mut ready_file: Option<PathBuf> = None;
     let (mut cmd, mut cwd, mut socket, mut session) = (
         None::<String>,
@@ -365,6 +385,7 @@ fn main() {
         None::<String>,
     );
     let mut open: Vec<String> = Vec::new();
+    let mut positional = Vec::new();
     let (mut no_tmux, mut no_term, mut bench, mut bench_n, mut out) =
         (false, false, None::<String>, 200usize, None::<PathBuf>);
     let (mut reps, mut big_file, mut variant, mut remote) = (
@@ -412,9 +433,63 @@ fn main() {
             "--variant" => variant = it.next().unwrap_or(variant),
             #[cfg(feature = "test-hooks")]
             "--remote-file" => remote = it.next().map(PathBuf::from),
-            _ => {}
+            "--" => {
+                positional.extend(it);
+                break;
+            }
+            _ if a.starts_with('-') => cli_fail(&format!("opción desconocida: {a}")),
+            _ => positional.push(a),
         }
     }
+    if no_term && !positional.is_empty() {
+        cli_fail("--no-term impide abrir archivos y carpetas");
+    }
+    let profile = agm_core::state::state_dir();
+    let requested = if positional.is_empty() {
+        Vec::new()
+    } else {
+        let configured = profile
+            .as_deref()
+            .and_then(|dir| agm_core::settings::load_config_checked(dir).0.distro);
+        match cli_paths::resolve(&positional, configured.as_deref().unwrap_or("Ubuntu")) {
+            Ok(paths) => paths,
+            Err(err) => cli_fail(&err),
+        }
+    };
+    let (mut open_tx, open_rx) = futures::channel::mpsc::channel(32);
+    let has_positional = !requested.is_empty();
+    if has_positional {
+        open_tx
+            .try_send(requested.clone())
+            .expect("cola de apertura inicial vacía");
+    }
+    let normal =
+        !no_term && cmd.is_none() && cwd.is_none() && socket.is_none() && session.is_none();
+    let _primary = match profile.as_deref().filter(|_| normal) {
+        Some(dir) => {
+            let mut request: Vec<_> = pending_open_paths(&open)
+                .into_iter()
+                .map(OpenPath::Folder)
+                .collect();
+            request.extend(requested);
+            let sender = std::sync::Mutex::new(open_tx);
+            match instance::route(dir, &request, move |paths| {
+                sender.lock_ok().try_send(paths).is_ok()
+            }) {
+                Ok(instance::Route::Forwarded) => return,
+                Ok(instance::Route::Primary(primary)) => Some(primary),
+                Err(err) => cli_fail(&format!("no se pudo abrir en AGCIA: {err}")),
+            }
+        }
+        None => None,
+    };
+    logging::init();
+    // Story 87 (FR-76): todo pánico (hilos, `Task` de GPUI) deja traza en agm.log; antes de crear la ventana.
+    agm_core::diag::install_panic_hook(|t| log!("{t}"));
+    #[cfg(windows)]
+    agm_core::diag::install_seh_logger(|t| log!("{t}"));
+    agm_core::ptywriter::set_log(|t| log!("{t}"));
+    agm_core::term::set_clipboard_log(|t| log!("{t}"));
     // Story 07: precedencia CLI > state.json > config.toml > defecto. La sesión tmux guardada se reengancha con `new -A`.
     let (launch, persist_dir) = resolve_launch(
         agm_core::model::Cli {
@@ -424,6 +499,7 @@ fn main() {
             session,
         },
         &open,
+        has_positional,
         no_term,
     );
     let stats = std::env::var("AGM_STATS")
@@ -456,6 +532,7 @@ fn main() {
     };
     agm_ui::run(agm_ui::UiOptions {
         term,
+        open_requests: (!no_term).then_some(open_rx),
         title: "AGCIA".into(),
         fonts: Some(font_config()),
         t_main,

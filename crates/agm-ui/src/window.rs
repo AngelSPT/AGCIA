@@ -2,7 +2,9 @@
 //! Marcas con `Instant` (QPC en Windows), como en el spike.
 use crate::fonts::{self, FontConfig};
 use crate::tabs::{WorkspaceConfig, WorkspaceView};
+use agm_core::cli_open::OpenPath;
 use agm_core::diag::LockOk;
+use futures::{channel::mpsc::Receiver, StreamExt};
 use gpui::*;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -30,6 +32,8 @@ pub struct UiOptions {
     /// Pestañas de proyecto, cada una con su terminal. La sesión de la activa se abre en un hilo DESPUÉS del
     /// primer frame (architecture §5).
     pub term: Option<WorkspaceConfig>,
+    /// Solicitudes de la CLI. Se consumen en el hilo de UI después de arrancar el workspace.
+    pub open_requests: Option<Receiver<Vec<OpenPath>>>,
     /// Fuentes embebidas (story 22). `None` = solo las del sistema (Cascadia Mono).
     pub fonts: Option<FontConfig>,
 }
@@ -54,6 +58,7 @@ struct Root {
     shared: Arc<Shared>,
     rendered: bool,
     term: Option<Entity<WorkspaceView>>,
+    open_requests: Option<Receiver<Vec<OpenPath>>>,
 }
 
 impl Render for Root {
@@ -62,10 +67,11 @@ impl Render for Root {
         if !self.rendered {
             self.rendered = true;
             let term = self.term.clone();
+            let open_requests = self.open_requests.take();
             self.shared.marks.lock_ok().first_render_ms = self.shared.ms();
             let sh = self.shared.clone();
             // El callback del siguiente frame corre cuando el primero ya se ha presentado.
-            window.on_next_frame(move |_w, _cx| {
+            window.on_next_frame(move |window, _cx| {
                 let m = {
                     let mut m = sh.marks.lock_ok();
                     m.first_frame_ms = sh.ms();
@@ -78,7 +84,7 @@ impl Render for Root {
                 // termina (éxito o fallo => Cascadia), se crea la ConPTY: la fuente queda lista antes del primer byte.
                 let fonts_cfg = sh.fonts.lock_ok().take();
                 let ts = _cx.text_system().clone();
-                _cx.spawn(async move |cx| {
+                window.spawn(_cx, async move |cx| {
                     if let Some(f) = fonts_cfg {
                         let (ts2, t0) = (ts.clone(), Instant::now());
                         cx
@@ -93,6 +99,16 @@ impl Render for Root {
                     }
                     if let Some(t) = term {
                         t.update(cx, |t, cx| t.go_live(cx));
+                        if let Some(mut requests) = open_requests {
+                            while let Some(paths) = requests.next().await {
+                                if cx.update(|window, cx| {
+                                    raise_main_window();
+                                    t.update(cx, |t, cx| t.open_cli_paths(paths, window, cx));
+                                }).is_err() {
+                                    break;
+                                }
+                            }
+                        }
                     }
                 })
                 .detach();
@@ -131,6 +147,7 @@ pub fn run(opts: UiOptions) {
     crate::motion::read_system_setting();
     let saved_win = opts.term.as_ref().and_then(|t| t.ws.window);
     let term_cfg = Mutex::new(opts.term);
+    let open_requests = opts.open_requests;
     // Story 60 (FR-41 c): capturas pegadas de más de 24 h en `%TEMP%\agm-paste`, borradas en un hilo de fondo al arrancar.
     std::thread::spawn(|| {
         agm_core::pastedir::remove_older();
@@ -195,6 +212,7 @@ pub fn run(opts: UiOptions) {
                     shared: sh,
                     rendered: false,
                     term,
+                    open_requests,
                 })
             },
         )

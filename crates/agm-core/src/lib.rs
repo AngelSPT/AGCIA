@@ -3,6 +3,7 @@ pub mod agents;
 pub mod agf;
 pub mod assist;
 pub mod claude;
+pub mod cli_open;
 pub mod clipimg;
 pub mod clock;
 pub mod codex;
