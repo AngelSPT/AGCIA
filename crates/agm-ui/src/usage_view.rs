@@ -11,8 +11,13 @@
 //!   datos viejos y con el botón «Actualizar». Cerrar la vista cancela la petición (0 wakeups, 0 lecturas).
 //! - El cálculo (día local, mapa de calor, filtro por agente, delta, formato) es puro y vive en `agm_core::usage`.
 pub(crate) mod charts;
+mod hover;
 mod work;
 
+use crate::motion::mix;
+use hover::Hover;
+
+use crate::action_icon::{button, Icon};
 use crate::theme::{self as th, ActiveTheme};
 use agm_core::clock;
 use agm_core::state::UsagePrefs;
@@ -151,6 +156,7 @@ pub struct UsageView {
     /// Proyectos abiertos en AGCIA al abrir la vista (cambiar de pestaña la cierra).
     projects: Vec<WorkProject>,
     work: WorkState,
+    hover: Hover,
 }
 
 impl EventEmitter<UsageEvent> for UsageView {}
@@ -188,6 +194,7 @@ impl UsageView {
             scrollbar: None,
             projects: vec![],
             work: WorkState::new(),
+            hover: Hover::new(),
         }
     }
 
@@ -213,6 +220,7 @@ impl UsageView {
     /// Cierra: cancela la petición, suelta el temporizador y no deja nada programado (0 wakeups, S108).
     pub fn close(&mut self, cx: &mut Context<Self>) {
         self.open = false;
+        self.hover = Hover::new();
         self.cancel.store(true, Ordering::SeqCst);
         self.gen += 1;
         self.poll = None;
@@ -538,29 +546,26 @@ impl UsageView {
         let tabs = Tab::ALL.iter().map(|tb| {
             let on = *tb == self.tab;
             let tb = *tb;
-            let mut el = div()
-                .id(("uso-tab", tb as usize))
-                .flex_none()
+            let (el, level) = self.hover.item(cx, ("uso-tab", tb as usize), div());
+            let bg = if on { t.bg.raised } else { t.bg.base };
+            let fg = if on { t.fg.primary } else { t.fg.secondary };
+            el.flex_none()
                 .flex()
                 .items_center()
                 .h(px(t.heights.tab))
                 .px(px(t.space.s3))
                 .rounded_t(px(t.radii.sm))
                 .cursor_pointer()
-                .text_color(c(if on { t.fg.primary } else { t.fg.secondary }))
+                .text_color(mix(c(fg), c(t.accent.text), level))
+                .bg(mix(c(bg), c(t.bg.raised), level))
                 .font_weight(th::weight(if on {
                     t.text.md.weight
                 } else {
                     t.text.base.weight
-                }));
-            el = if on {
-                el.bg(c(t.bg.raised))
-                    .border_b(px(t.borders.marker))
-                    .border_color(c(t.accent.base))
-            } else {
-                el.hover(|s| s.bg(c(t.bg.raised)).text_color(c(t.fg.primary)))
-            };
-            el.on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| this.set_tab(tb, cx)))
+                }))
+                .border_b(px(t.borders.marker))
+                .border_color(c(t.accent.base).opacity(if on { 1.0 } else { level * 0.55 }))
+                .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| this.set_tab(tb, cx)))
                 .child(tb.label())
         });
         let ranges = div()
@@ -575,43 +580,44 @@ impl UsageView {
             .children(Range::ALL.iter().map(|r| {
                 let on = *r == self.range;
                 let r = *r;
-                th::text(div(), t.text.sm)
-                    .id(("uso-rango", r as usize))
+                let (button, level) =
+                    self.hover
+                        .item(cx, ("uso-rango", r as usize), th::text(div(), t.text.sm));
+                let bg = if on { t.bg.overlay } else { t.bg.surface };
+                let fg = if on { t.fg.primary } else { t.fg.secondary };
+                button
                     .flex()
                     .items_center()
                     .h(px(t.heights.hit_min))
                     .px(px(t.space.s3))
                     .rounded(px(t.radii.sm))
                     .cursor_pointer()
-                    .text_color(c(if on { t.fg.primary } else { t.fg.secondary }))
-                    .when(on, |d| d.bg(c(t.bg.overlay)))
-                    .when(!on, |d| d.hover(|s| s.bg(c(t.bg.raised))))
+                    .text_color(mix(c(fg), c(t.accent.text), level))
+                    .bg(mix(c(bg), c(t.bg.raised), level))
                     .on_click(
                         cx.listener(move |this, _e: &ClickEvent, _w, cx| this.set_range(r, cx)),
                     )
                     .child(r.label())
             }));
-        let esc = th::control_button("uso-esc", t)
-            .px(px(t.space.s2))
-            .on_click(cx.listener(|_this, _e: &ClickEvent, _w, cx| cx.emit(UsageEvent::Close)))
-            .child(
-                th::text(div(), t.text.xs)
-                    .font_family(crate::fonts::terminal_family())
-                    .child("esc"),
-            );
+        let esc = button("uso-esc", Icon::Close, "Cerrar Uso de IA (Esc)", t)
+            .on_click(cx.listener(|_this, _e: &ClickEvent, _w, cx| cx.emit(UsageEvent::Close)));
         let busy = matches!(self.work.load, Load::Busy(_));
-        let refresh = th::control_button("trabajo-actualizar", t)
-            .px(px(t.space.s3))
-            .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
-                if !matches!(this.work.load, Load::Busy(_)) {
-                    this.fetch_work(cx);
-                }
-            }))
-            .child(th::text(div(), t.text.sm).child(if busy {
+        let refresh = crate::action_icon::button_if(
+            "trabajo-actualizar",
+            Icon::Refresh,
+            if busy {
                 "Actualizando…"
             } else {
                 "Actualizar"
-            }));
+            },
+            t,
+            !busy,
+        )
+        .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
+            if !matches!(this.work.load, Load::Busy(_)) {
+                this.fetch_work(cx);
+            }
+        }));
         div()
             .flex()
             .flex_row()
@@ -799,11 +805,11 @@ impl UsageView {
         let rows = s.agents.iter().enumerate().map(|(i, a)| {
             let on = self.agent.as_deref() == Some(a.id.as_str());
             let id = a.id.clone();
+            let (row, level) = self.hover.item(cx, ("uso-agente", i), div());
             let color = charts::agent_color(t, &a.id);
             let dim = a.detected_only;
             let dash = || "—".to_string();
-            let mut row = div()
-                .id(("uso-agente", i))
+            let row = row
                 .flex()
                 .flex_row()
                 .items_center()
@@ -817,12 +823,12 @@ impl UsageView {
                 .pr(px(t.space.s2))
                 .rounded(px(t.radii.sm))
                 .cursor_pointer();
-            row = if on {
-                row.bg(c(t.selection))
+            let row = if on {
+                row.bg(mix(c(t.selection), c(t.bg.raised), level * 0.4))
                     .border_l(px(t.borders.marker))
                     .border_color(c(t.accent.base))
             } else {
-                row.hover(|s| s.bg(c(t.bg.raised)))
+                row.bg(mix(c(t.bg.base), c(t.bg.raised), level))
             };
             row.on_click(
                 cx.listener(move |this, _e: &ClickEvent, _w, cx| this.toggle_agent(&id, cx)),
@@ -908,7 +914,7 @@ impl UsageView {
             .flex()
             .flex_col()
             .gap(px(t.space.s5))
-            .child(charts::kpi_cards(t, s, &l.deltas))
+            .child(charts::kpi_cards(t, s, &l.deltas, &self.hover, cx))
             .children(empty)
             .child(
                 div()
@@ -916,8 +922,8 @@ impl UsageView {
                     .flex_row()
                     .flex_wrap()
                     .gap(px(t.space.s5))
-                    .child(charts::tokens_by_day(t, s))
-                    .child(charts::heatmap(t, s)),
+                    .child(charts::tokens_by_day(t, s, &self.hover, cx))
+                    .child(charts::heatmap(t, s, &self.hover, cx)),
             )
             .child(
                 div()
@@ -925,7 +931,7 @@ impl UsageView {
                     .flex_row()
                     .flex_wrap()
                     .gap(px(t.space.s5))
-                    .child(charts::models(t, s))
+                    .child(charts::models(t, s, &self.hover, cx))
                     .child(self.agents(s, cx)),
             )
             .into_any_element()
@@ -944,7 +950,7 @@ impl UsageView {
                 _ => div().into_any_element(), // la barra de progreso va arriba
             };
         };
-        work::list(t, w)
+        work::list(t, w, &self.hover, cx)
     }
 
     /// Título del tab «Trabajo»: día, hora de la última carga y estado (actualizando o error al refrescar).
@@ -1008,8 +1014,9 @@ impl UsageView {
 }
 
 impl Render for UsageView {
-    fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.theme();
+        self.hover.update(t, w);
         let c = th::color;
         let progress = self.progress(cx);
         let bar = self

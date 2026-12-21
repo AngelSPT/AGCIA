@@ -8,6 +8,7 @@
 mod clay;
 mod contrast;
 mod dark;
+mod earth;
 mod light;
 mod metrics;
 mod token;
@@ -16,13 +17,14 @@ mod vscode;
 pub use clay::CLAY;
 pub use contrast::{contrast, luminance, Min, Pair, PAIRS, WHITE};
 pub use dark::{dark, DARK};
+pub use earth::EARTH;
 pub use light::LIGHT;
 pub use token::{Role, Token};
 pub use vscode::VSCODE;
 
 use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
 
-/// Identificador de un tema registrado: Oscuro (el normal), Claro, VS Code (story 100) y Arcilla. `Test` existe solo
+/// Identificador de un tema registrado: Oscuro (el normal), Claro, VS Code, Arcilla y Tierra. `Test` existe solo
 /// en los tests (y con la feature `test-theme`) para probar la conmutación (S273); va siempre el último.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -31,17 +33,19 @@ pub enum ThemeId {
     Light = 1,
     VsCode = 2,
     Clay = 3,
+    Earth = 4,
     #[cfg(any(test, feature = "test-theme"))]
-    Test = 4,
+    Test = 5,
 }
 
 impl ThemeId {
     /// Los temas de producción, en el orden de `BUILTIN`.
-    pub const ALL: [ThemeId; 4] = [
+    pub const ALL: [ThemeId; 5] = [
         ThemeId::Dark,
         ThemeId::Light,
         ThemeId::VsCode,
         ThemeId::Clay,
+        ThemeId::Earth,
     ];
 
     fn from_u8(v: u8) -> ThemeId {
@@ -49,27 +53,28 @@ impl ThemeId {
             1 => ThemeId::Light,
             2 => ThemeId::VsCode,
             3 => ThemeId::Clay,
+            4 => ThemeId::Earth,
             #[cfg(any(test, feature = "test-theme"))]
-            4 => ThemeId::Test,
+            5 => ThemeId::Test,
             _ => ThemeId::Dark,
         }
     }
 }
 
-/// Los cuatro temas reales, indexados por `ThemeId as usize`. Los tests de contraste/literales/paridad recorren ESTA
+/// Los temas reales, indexados por `ThemeId as usize`. Los tests de contraste/literales/paridad recorren ESTA
 /// lista (no `THEMES`, que con la feature `test-theme` lleva además el tema de prueba, ilegible a propósito).
-pub static BUILTIN: [&Theme; 4] = [&DARK, &LIGHT, &VSCODE, &CLAY];
+pub static BUILTIN: [&Theme; 5] = [&DARK, &LIGHT, &VSCODE, &CLAY, &EARTH];
 
 /// Temas registrados, indexados por `ThemeId as usize`.
 #[cfg(not(any(test, feature = "test-theme")))]
-pub static THEMES: [&Theme; 4] = BUILTIN;
+pub static THEMES: [&Theme; 5] = BUILTIN;
 #[cfg(any(test, feature = "test-theme"))]
-pub static THEMES: [&Theme; 5] = [&DARK, &LIGHT, &VSCODE, &CLAY, &test_theme::ALT];
+pub static THEMES: [&Theme; 6] = [&DARK, &LIGHT, &VSCODE, &CLAY, &EARTH, &test_theme::ALT];
 
 #[cfg(any(test, feature = "test-theme"))]
 mod test_theme {
     use super::*;
-    /// Cuarto tema, solo de prueba: el Oscuro con otros colores de terminal.
+    /// Tema adicional de prueba: el Oscuro con otros colores de terminal.
     pub static ALT: Theme = Theme {
         terminal: Terminal {
             fg: 0x010203,

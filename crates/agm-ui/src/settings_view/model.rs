@@ -128,7 +128,7 @@ impl Field {
     }
     pub fn help(self) -> String {
         match self {
-            Field::Theme => "Oscuro, Claro o VS Code. Se recuerda al reiniciar.",
+            Field::Theme => "Elige una vista previa. AGCIA recordará tu elección al reiniciar.",
             Field::Cmd => "Lo que ejecuta una pestaña nueva (por defecto, claude).",
             Field::Cwd => "Carpeta de la primera pestaña cuando no hay estado guardado.",
             // La tecla sale del registro de atajos (QA 104): así no vuelve a desincronizarse.
@@ -208,6 +208,7 @@ pub fn theme_label(id: ThemeId) -> &'static str {
         ThemeId::Light => "Claro",
         ThemeId::VsCode => "VS Code",
         ThemeId::Clay => "Arcilla",
+        ThemeId::Earth => "Tierra",
         _ => "Oscuro",
     }
 }
@@ -839,12 +840,17 @@ mod tests {
             m.step_theme(1),
             Some((Field::Theme, SettingValue::Str("clay".into())))
         );
+        assert_eq!(
+            m.step_theme(1),
+            Some((Field::Theme, SettingValue::Str("earth".into())))
+        );
         assert_eq!(m.step_theme(1), None, "no da la vuelta");
-        assert_eq!(m.theme, ThemeId::Clay);
-        m.step_theme(-3);
+        assert_eq!(m.theme, ThemeId::Earth);
+        m.step_theme(-4);
         assert_eq!(m.theme, ThemeId::Dark);
         assert_eq!(theme_label(ThemeId::Light), "Claro");
         assert_eq!(theme_label(ThemeId::Clay), "Arcilla");
+        assert_eq!(theme_label(ThemeId::Earth), "Tierra");
     }
 
     #[test]

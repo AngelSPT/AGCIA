@@ -51,6 +51,7 @@ pub fn theme_name(id: ThemeId) -> &'static str {
         ThemeId::Light => "light",
         ThemeId::VsCode => "vscode",
         ThemeId::Clay => "clay",
+        ThemeId::Earth => "earth",
         _ => "dark",
     }
 }
@@ -62,6 +63,7 @@ pub fn theme_from_name(name: &str) -> Option<ThemeId> {
         "light" | "claro" => Some(ThemeId::Light),
         "vscode" | "vs code" | "vs-code" => Some(ThemeId::VsCode),
         "clay" | "arcilla" | "beige" => Some(ThemeId::Clay),
+        "earth" | "tierra" => Some(ThemeId::Earth),
         _ => None,
     }
 }
@@ -224,18 +226,17 @@ pub fn parse_config(text: &str) -> (Config, Vec<ConfigIssue>) {
 
     match table.get("theme") {
         None => {}
-        Some(toml::Value::String(s)) => {
-            match theme_from_name(s) {
-                Some(id) => cfg.theme = Some(id),
-                None => {
-                    cfg.theme = Some(ThemeId::Dark);
-                    issues.push(ConfigIssue::new(
+        Some(toml::Value::String(s)) => match theme_from_name(s) {
+            Some(id) => cfg.theme = Some(id),
+            None => {
+                cfg.theme = Some(ThemeId::Dark);
+                let names = ThemeId::ALL.map(theme_name).join(", ");
+                issues.push(ConfigIssue::new(
                     "theme",
-                    format!("tema desconocido \"{s}\"; se usa Oscuro (válidos: dark, light, vscode)"),
+                    format!("Tema desconocido \"{s}\". Se usa Oscuro. Valores válidos: {names}."),
                 ));
-                }
             }
-        }
+        },
         Some(v) => issues.push(ConfigIssue::new(
             "theme",
             format!("se esperaba texto, hay {}", type_name(v)),
@@ -836,6 +837,9 @@ mod tests {
         assert_eq!(c.font_px, Some(12), "lo demás se aplica");
         assert_eq!(keys(&i), ["theme"]);
         assert!(i[0].reason.contains("\"x\""));
+        for id in ThemeId::ALL {
+            assert!(i[0].reason.contains(theme_name(id)));
+        }
         assert_eq!(
             parse_config("theme = \"VSCode\"").0.theme,
             Some(ThemeId::VsCode)
@@ -848,6 +852,12 @@ mod tests {
             assert_eq!(
                 parse_config(&format!("theme = \"{alias}\"")).0.theme,
                 Some(ThemeId::Clay)
+            );
+        }
+        for alias in ["earth", "tierra", "EARTH", "Tierra"] {
+            assert_eq!(
+                parse_config(&format!("theme = \"{alias}\"")).0.theme,
+                Some(ThemeId::Earth)
             );
         }
     }

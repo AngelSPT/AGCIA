@@ -1,7 +1,7 @@
 //! NFR-8: contraste WCAG de todos los pares declarados y cobertura de tokens.
 use agm_theme::{contrast, dark, luminance, Min, Pair, Role, Token, BUILTIN, PAIRS, WHITE};
 
-const NOMBRES: [&str; 4] = ["Oscuro", "Claro", "VS Code", "Arcilla"];
+const NOMBRES: [&str; BUILTIN.len()] = ["Oscuro", "Claro", "VS Code", "Arcilla", "Tierra"];
 
 fn uncovered(pairs: &[Pair]) -> Vec<Token> {
     Token::all()
@@ -36,8 +36,6 @@ fn pares_malos(nombre: &str, th: &agm_theme::Theme) -> Vec<String> {
 
 #[test]
 fn todos_los_pares_cumplen_su_minimo() {
-    // Un caso por tema real y par, con el nombre del tema en el fallo (story 100 + Clay: los CUATRO temas).
-    assert_eq!(BUILTIN.len(), 4, "deben estar los cuatro temas");
     let mut mal: Vec<String> = Vec::new();
     for (nombre, th) in NOMBRES.iter().zip(BUILTIN.iter()) {
         mal.extend(pares_malos(nombre, th));
@@ -147,7 +145,7 @@ fn paridad_de_metricas_y_temas_distintos() {
     }
 }
 
-/// El texto atenuado por el velo del panel muerto sigue legible en los tres temas (S47).
+/// El texto atenuado por el velo del panel muerto sigue legible en todos los temas (S47).
 #[test]
 fn terminal_atenuado_legible_en_cada_tema() {
     for (nombre, th) in NOMBRES.iter().zip(BUILTIN.iter()) {
@@ -636,4 +634,25 @@ fn selection_dim_se_distingue_del_hover_y_de_la_superficie() {
         diff(th.selection_dim, th.bg.surface) >= 10,
         "demasiado parecida a la superficie"
     );
+}
+
+#[test]
+fn tierra_reserva_el_fondo_mas_oscuro_para_la_terminal() {
+    use agm_theme::{CLAY, DARK, EARTH};
+    let base = luminance(EARTH.bg.base);
+    assert!(luminance(DARK.bg.base) < base && base < luminance(CLAY.bg.base));
+    for color in [
+        EARTH.bg.base,
+        EARTH.bg.surface,
+        EARTH.bg.raised,
+        EARTH.bg.overlay,
+    ] {
+        let [_, r, g, b] = color.to_be_bytes();
+        assert!(r > g && g > b, "superficie cálida");
+        assert!(luminance(EARTH.terminal.bg) < luminance(color));
+    }
+    assert!(luminance(EARTH.terminal.bg) < 0.01);
+    for ink in &EARTH.terminal.ansi[1..] {
+        assert!(contrast(*ink, EARTH.terminal.bg) >= 4.5);
+    }
 }

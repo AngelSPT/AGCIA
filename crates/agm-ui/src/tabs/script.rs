@@ -67,26 +67,16 @@ impl WorkspaceView {
         (self.cfg.log)(format!("script: {step}"));
         match op {
             "activate" => self.activate(idx(arg), cx),
-            // QA 100 (solo verificación): `theme:dark|light|vscode|clay` activa el tema (aún no hay selector, story 104).
+            // QA 100. Mismos nombres y alias que en el archivo de configuración.
             "theme" => {
-                let id = match arg {
-                    "light" => agm_theme::ThemeId::Light,
-                    "vscode" => agm_theme::ThemeId::VsCode,
-                    "clay" | "arcilla" => agm_theme::ThemeId::Clay,
-                    _ => agm_theme::ThemeId::Dark,
-                };
+                let id = agm_core::settings::theme_from_name(arg).unwrap_or(agm_theme::ThemeId::Dark);
                 crate::theme::set_theme(id, cx);
             }
             // Story 104 (R86, solo verificación): `themebench:<id>` cambia de tema y registra en el log los ms hasta que el
             // cuadro con el tema nuevo terminó de pintarse (las `on_next_frame` corren al INICIO de cada cuadro: la segunda
             // se ejecuta tras acabar el cuadro que aplicó el tema). Incluye pestañas y terminales abiertos.
             "themebench" => {
-                let id = match arg {
-                    "light" => agm_theme::ThemeId::Light,
-                    "vscode" => agm_theme::ThemeId::VsCode,
-                    "clay" | "arcilla" => agm_theme::ThemeId::Clay,
-                    _ => agm_theme::ThemeId::Dark,
-                };
+                let id = agm_core::settings::theme_from_name(arg).unwrap_or(agm_theme::ThemeId::Dark);
                 let log = self.cfg.log.clone();
                 let tag = format!(
                     "{arg} pestañas={} terminales={}",

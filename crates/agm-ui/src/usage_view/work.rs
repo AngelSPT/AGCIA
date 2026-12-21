@@ -2,6 +2,7 @@
 //! del día y estado de stories. Solo `div`s con tokens de `agm-theme` (sin colores ni medidas literales, S92) y solo cifras,
 //! fechas y asuntos de commits: jamás texto de conversaciones.
 use super::charts::{dot, section_title, tip};
+use super::{Hover, UsageView};
 use crate::theme as th;
 use agm_core::agf::StoryCounts;
 use agm_core::usage as um;
@@ -237,7 +238,14 @@ fn sessions(t: &Theme, p: &ProjectWork, off_min: i64) -> Div {
         }))
 }
 
-fn card(t: &Theme, i: usize, p: &ProjectWork, off_min: i64) -> AnyElement {
+fn card(
+    t: &Theme,
+    i: usize,
+    p: &ProjectWork,
+    off_min: i64,
+    hover: &Hover,
+    cx: &Context<UsageView>,
+) -> AnyElement {
     let c = th::color;
     let active = if p.sessions == 0 {
         "—".to_string()
@@ -249,18 +257,14 @@ fn card(t: &Theme, i: usize, p: &ProjectWork, off_min: i64) -> AnyElement {
         .as_ref()
         .filter(|r| r.state == "ok")
         .map_or("—".to_string(), |r| um::fmt_int(u64::from(r.commits)));
-    div()
-        .id(("trabajo-proyecto", i))
+    hover
+        .card(cx, ("trabajo-proyecto", i))
         .flex_1()
         .min_w(px(t.usage.section_min))
         .flex()
         .flex_col()
         .gap(px(t.space.s3))
         .p(px(t.space.s3))
-        .bg(c(t.bg.surface))
-        .border(px(t.borders.hairline))
-        .border_color(c(t.border.subtle))
-        .rounded(px(t.radii.md))
         .child(
             div()
                 .flex()
@@ -308,7 +312,7 @@ fn card(t: &Theme, i: usize, p: &ProjectWork, off_min: i64) -> AnyElement {
 }
 
 /// Lista de proyectos (o el aviso de que no hay ninguno abierto).
-pub fn list(t: &Theme, w: &Work) -> AnyElement {
+pub(super) fn list(t: &Theme, w: &Work, hover: &Hover, cx: &Context<UsageView>) -> AnyElement {
     let n = w.rows.len();
     let right = if n == 1 {
         "1 proyecto".to_string()
@@ -338,7 +342,7 @@ pub fn list(t: &Theme, w: &Work) -> AnyElement {
                     w.rows
                         .iter()
                         .enumerate()
-                        .map(|(i, p)| card(t, i, p, w.off_min)),
+                        .map(|(i, p)| card(t, i, p, w.off_min, hover, cx)),
                 ),
         )
         .into_any_element()

@@ -13,6 +13,7 @@ mod tasks_tab;
 mod tpl_tab;
 mod widgets;
 
+use crate::action_icon::{button, Icon};
 use crate::theme::{self as th, ActiveTheme};
 use agm_core::settings::{ConfigIssue, SettingValue};
 use agm_core::shortcuts::KeyMap;
@@ -382,14 +383,8 @@ impl SettingsView {
     // ------------------------------------------------------------ pintado
     fn header(&self, cx: &mut Context<Self>) -> AnyElement {
         let t = cx.theme();
-        let esc = th::control_button("ajustes-esc", t)
-            .px(th::px(t.space.s2))
-            .on_click(cx.listener(|_this, _e: &ClickEvent, _w, cx| cx.emit(SettingsEvent::Close)))
-            .child(
-                th::text(div(), t.text.xs)
-                    .font_family(crate::fonts::terminal_family())
-                    .child("esc"),
-            );
+        let esc = button("ajustes-esc", Icon::Close, "Cerrar ajustes (Esc)", t)
+            .on_click(cx.listener(|_this, _e: &ClickEvent, _w, cx| cx.emit(SettingsEvent::Close)));
         div()
             .flex()
             .flex_row()

@@ -1,5 +1,7 @@
 //! Gráficos del panel «Uso de IA» (story 64): tarjetas KPI con mini-barras, tokens por día, mapa de calor y tabla de
 //! modelos. Solo `div`s con tokens de `agm-theme` (`usage.*`, S92): ni crates de gráficos ni colores/medidas literales.
+use super::{Hover, UsageView};
+use crate::motion::mix;
 use crate::tabs::DragGhost;
 use crate::theme as th;
 use agm_core::usage::{self as um, Deltas, Provider, Summary, Totals};
@@ -96,6 +98,8 @@ fn delta_chip(t: &Theme, d: Option<i32>, unavailable: bool) -> Option<AnyElement
 #[allow(clippy::too_many_arguments)]
 fn card(
     t: &Theme,
+    hover: &Hover,
+    cx: &Context<UsageView>,
     id: &'static str,
     label: &'static str,
     value: String,
@@ -106,18 +110,14 @@ fn card(
     hint: Option<String>,
 ) -> AnyElement {
     let c = th::color;
-    div()
-        .id(id)
+    hover
+        .card(cx, id)
         .flex_1()
         .min_w(px(t.usage.card_min))
         .flex()
         .flex_col()
         .gap(px(t.space.s2))
         .p(px(t.space.s3))
-        .bg(c(t.bg.surface))
-        .border(px(t.borders.hairline))
-        .border_color(c(t.border.subtle))
-        .rounded(px(t.radii.md))
         .when_some(hint, |d, h| d.tooltip(tip(h)))
         .child(
             div()
@@ -149,7 +149,13 @@ fn card(
 
 /// Las 4 tarjetas KPI (S121, S120 y recomendaciones de QA 63): entrada con % desde caché, salida por turno, tareas/turnos y
 /// tiempo de agente con «X reales · máx. N en paralelo». `approx` = cifras de tareas/tiempo calculadas con la lista truncada.
-pub fn kpi_cards(t: &Theme, s: &Summary, d: &Deltas) -> AnyElement {
+pub(super) fn kpi_cards(
+    t: &Theme,
+    s: &Summary,
+    d: &Deltas,
+    hover: &Hover,
+    cx: &Context<UsageView>,
+) -> AnyElement {
     let tot: &Totals = &s.totals;
     let ser = |f: fn(&um::Day) -> u64| -> Vec<u64> { s.days.iter().map(f).collect() };
     let approx = if tot.approx { "≈ " } else { "" };
@@ -168,10 +174,10 @@ pub fn kpi_cards(t: &Theme, s: &Summary, d: &Deltas) -> AnyElement {
         .flex_row()
         .flex_wrap()
         .gap(px(t.space.s3))
-        .child(card(t, "kpi-in", "TOKENS DE ENTRADA", um::fmt_tokens(tot.input), input_sub, delta_chip(t, d.input, d.unavailable), ser(|x| x.input), t.usage.input, Some("entrada + caché creada + caché leída".into())))
-        .child(card(t, "kpi-out", "TOKENS DE SALIDA", um::fmt_tokens(tot.output), out_sub, delta_chip(t, d.output, d.unavailable), ser(|x| x.output), t.usage.output, None))
-        .child(card(t, "kpi-tasks", "TAREAS", format!("{approx}{}", um::fmt_int(u64::from(tot.tasks))), format!("{} turnos", um::fmt_int(tot.turns)), delta_chip(t, d.tasks, d.unavailable), ser(|x| x.turns), t.usage.input, Some("tarea = sesión; turno = respuesta del asistente".into())))
-        .child(card(t, "kpi-time", "TIEMPO DE AGENTE", format!("{approx}{}", um::fmt_dur(tot.agent_ms)), time_sub, delta_chip(t, d.agent, d.unavailable), ser(|x| x.agent_ms), t.usage.input, Some("Estimado: suma del tiempo activo de cada sesión y subagente (huecos de hasta 5 min); con agentes en paralelo supera al reloj".into())))
+        .child(card(t, hover, cx, "kpi-in", "TOKENS DE ENTRADA", um::fmt_tokens(tot.input), input_sub, delta_chip(t, d.input, d.unavailable), ser(|x| x.input), t.usage.input, Some("entrada + caché creada + caché leída".into())))
+        .child(card(t, hover, cx, "kpi-out", "TOKENS DE SALIDA", um::fmt_tokens(tot.output), out_sub, delta_chip(t, d.output, d.unavailable), ser(|x| x.output), t.usage.output, None))
+        .child(card(t, hover, cx, "kpi-tasks", "TAREAS", format!("{approx}{}", um::fmt_int(u64::from(tot.tasks))), format!("{} turnos", um::fmt_int(tot.turns)), delta_chip(t, d.tasks, d.unavailable), ser(|x| x.turns), t.usage.input, Some("tarea = sesión; turno = respuesta del asistente".into())))
+        .child(card(t, hover, cx, "kpi-time", "TIEMPO DE AGENTE", format!("{approx}{}", um::fmt_dur(tot.agent_ms)), time_sub, delta_chip(t, d.agent, d.unavailable), ser(|x| x.agent_ms), t.usage.input, Some("Estimado: suma del tiempo activo de cada sesión y subagente (huecos de hasta 5 min); con agentes en paralelo supera al reloj".into())))
         .into_any_element()
 }
 
@@ -208,7 +214,12 @@ pub(super) fn section(t: &Theme) -> Div {
 }
 
 /// «Tokens por día»: entrada hacia arriba y salida hacia abajo de un eje central, cada una con su escala.
-pub fn tokens_by_day(t: &Theme, s: &Summary) -> AnyElement {
+pub(super) fn tokens_by_day(
+    t: &Theme,
+    s: &Summary,
+    hover: &Hover,
+    cx: &Context<UsageView>,
+) -> AnyElement {
     let c = th::color;
     let (max_in, max_out) = s.max_day_tokens();
     let (top_h, bot_h) = (t.usage.chart_h * 2. / 3., t.usage.chart_h / 3.);
@@ -223,40 +234,42 @@ pub fn tokens_by_day(t: &Theme, s: &Summary) -> AnyElement {
     } else {
         format!("0 de {n} días con actividad")
     };
-    let cols = s.days.iter().enumerate().map(|(i, d)| {
-        let hi = bar_h(d.input, max_in, top_h, t.borders.marker);
-        let ho = bar_h(d.output, max_out, bot_h, t.borders.marker);
-        let text = format!(
-            "{} · entrada {} · salida {} · {} turnos",
-            um::fmt_day(d.day),
-            um::fmt_tokens(d.input),
-            um::fmt_tokens(d.output),
-            um::fmt_int(d.turns)
-        );
-        div()
-            .id(("dia", i))
-            .flex_1()
-            .min_w(Pixels::ZERO)
-            .h_full()
-            .flex()
-            .flex_col()
-            .tooltip(tip(text))
-            .child(
-                div()
-                    .h(px(top_h))
-                    .flex()
-                    .flex_col()
-                    .justify_end()
-                    .child(div().w_full().h(px(hi)).bg(c(t.usage.input))),
-            )
-            .child(
-                div()
-                    .h(px(bot_h))
-                    .flex()
-                    .flex_col()
-                    .child(div().w_full().h(px(ho)).bg(c(t.usage.output))),
-            )
-    });
+    let cols =
+        s.days.iter().enumerate().map(|(i, d)| {
+            let hi = bar_h(d.input, max_in, top_h, t.borders.marker);
+            let ho = bar_h(d.output, max_out, bot_h, t.borders.marker);
+            let text = format!(
+                "{} · entrada {} · salida {} · {} turnos",
+                um::fmt_day(d.day),
+                um::fmt_tokens(d.input),
+                um::fmt_tokens(d.output),
+                um::fmt_int(d.turns)
+            );
+            let (column, level) = hover.item(cx, ("dia", i), div());
+            column
+                .bg(mix(c(t.bg.base), c(t.bg.raised), level))
+                .flex_1()
+                .min_w(Pixels::ZERO)
+                .h_full()
+                .flex()
+                .flex_col()
+                .tooltip(tip(text))
+                .child(
+                    div().h(px(top_h)).flex().flex_col().justify_end().child(
+                        div()
+                            .w_full()
+                            .h(px(hi))
+                            .bg(mix(c(t.usage.input), c(t.accent.text), level)),
+                    ),
+                )
+                .child(div().h(px(bot_h)).flex().flex_col().child(
+                    div().w_full().h(px(ho)).bg(mix(
+                        c(t.usage.output),
+                        c(t.fg.primary),
+                        level * 0.4,
+                    )),
+                ))
+        });
     let mid = s
         .days
         .get(n / 2)
@@ -327,7 +340,12 @@ pub fn tokens_by_day(t: &Theme, s: &Summary) -> AnyElement {
 }
 
 /// «Cuándo trabajas»: día de la semana (lunes arriba) × hora local; el nivel sale de turnos relativos al máximo.
-pub fn heatmap(t: &Theme, s: &Summary) -> AnyElement {
+pub(super) fn heatmap(
+    t: &Theme,
+    s: &Summary,
+    hover: &Hover,
+    cx: &Context<UsageView>,
+) -> AnyElement {
     let c = th::color;
     let max = s.heat_max();
     let rows = (0..7).map(|wd| {
@@ -339,8 +357,9 @@ pub fn heatmap(t: &Theme, s: &Summary) -> AnyElement {
             } else {
                 format!("{} {h} h · {} turnos", um::WEEKDAYS[wd], um::fmt_int(v))
             };
-            div()
-                .id(("celda", wd * 24 + h))
+            let (cell, level) = hover.item(cx, ("celda", wd * 24 + h), div());
+            cell.border(px(t.borders.hairline))
+                .border_color(c(t.fg.primary).opacity(level))
                 .flex_1()
                 .min_w(Pixels::ZERO)
                 .h(px(t.usage.heat_row_h))
@@ -486,7 +505,7 @@ pub fn dot(t: &Theme, color: u32) -> Div {
 }
 
 /// «Modelos»: barra de proporción por proveedor (por entrada), leyenda y tabla con los 6 primeros y «N más».
-pub fn models(t: &Theme, s: &Summary) -> AnyElement {
+pub(super) fn models(t: &Theme, s: &Summary, hover: &Hover, cx: &Context<UsageView>) -> AnyElement {
     let c = th::color;
     let total: u64 = s.providers.iter().map(|(_, v)| *v).sum();
     let parts: Vec<(u32, f32)> = s
@@ -497,38 +516,46 @@ pub fn models(t: &Theme, s: &Summary) -> AnyElement {
     let (top, more) = s.models_top(um::MODEL_ROWS);
     let max = top.first().map_or(0, |m| m.input);
     let count = s.models.len();
-    let row =
-        |label: String, color: u32, m_in: u64, m_out: u64, turns: u64, bar: u64, dim: bool| {
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(px(t.space.s3))
-                .h(px(t.heights.session_row))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w(Pixels::ZERO)
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(t.space.s2))
-                        .child(dot(t, color))
-                        .child(
-                            th::text(div(), t.text.base)
-                                .min_w(Pixels::ZERO)
-                                .overflow_hidden()
-                                .whitespace_nowrap()
-                                .text_ellipsis()
-                                .text_color(c(if dim { t.fg.muted } else { t.fg.primary }))
-                                .child(label),
-                        ),
-                )
-                .child(row_bar(t, bar, max, color))
-                .child(num_cell(t, um::fmt_tokens(m_in), dim))
-                .child(num_cell(t, um::fmt_tokens(m_out), dim))
-                .child(num_cell(t, um::fmt_int(turns), dim))
-        };
+    let row = |i: usize,
+               label: String,
+               color: u32,
+               m_in: u64,
+               m_out: u64,
+               turns: u64,
+               bar: u64,
+               dim: bool| {
+        let (row, level) = hover.item(cx, ("uso-modelo", i), div());
+        row.bg(mix(c(t.bg.base), c(t.bg.raised), level))
+            .rounded(px(t.radii.sm))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(t.space.s3))
+            .h(px(t.heights.session_row))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(Pixels::ZERO)
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(t.space.s2))
+                    .child(dot(t, color))
+                    .child(
+                        th::text(div(), t.text.base)
+                            .min_w(Pixels::ZERO)
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .text_color(c(if dim { t.fg.muted } else { t.fg.primary }))
+                            .child(label),
+                    ),
+            )
+            .child(row_bar(t, bar, max, color))
+            .child(num_cell(t, um::fmt_tokens(m_in), dim))
+            .child(num_cell(t, um::fmt_tokens(m_out), dim))
+            .child(num_cell(t, um::fmt_int(turns), dim))
+    };
     section(t)
         .child(section_title(
             t,
@@ -566,8 +593,9 @@ pub fn models(t: &Theme, s: &Summary) -> AnyElement {
             )
         })
         .child(num_head(t, &["entrada", "salida", "turnos"]))
-        .children(top.iter().map(|m| {
+        .children(top.iter().enumerate().map(|(i, m)| {
             row(
+                i,
                 m.label.clone(),
                 provider_color(t, m.provider),
                 m.input,
@@ -577,7 +605,18 @@ pub fn models(t: &Theme, s: &Summary) -> AnyElement {
                 false,
             )
         }))
-        .children(more.map(|m| row(m.label, t.fg.muted, m.input, m.output, m.turns, 0, true)))
+        .children(more.map(|m| {
+            row(
+                top.len(),
+                m.label,
+                t.fg.muted,
+                m.input,
+                m.output,
+                m.turns,
+                0,
+                true,
+            )
+        }))
         .when(count == 0, |d| {
             d.child(
                 th::text(div(), t.text.sm)
