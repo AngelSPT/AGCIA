@@ -1,4 +1,4 @@
-//! Imprime la tabla de `PAIRS` con su contraste: `cargo run -p agm-theme --example pares [oscuro|claro|vscode|arcilla|tierra]`.
+//! Imprime la tabla de `PAIRS` con su contraste: `cargo run -p agm-theme --example pares [oscuro|claro|vscode|arcilla|tierra|mans-best-friend|data|teselia|musu]`.
 use agm_theme::{BUILTIN, PAIRS};
 fn main() {
     let arg = std::env::args().nth(1).unwrap_or_default();
@@ -7,6 +7,10 @@ fn main() {
         "vscode" => ("vscode", BUILTIN[2]),
         "arcilla" | "clay" => ("arcilla", BUILTIN[3]),
         "tierra" | "earth" => ("tierra", BUILTIN[4]),
+        "mans-best-friend" => ("mans-best-friend", BUILTIN[5]),
+        "data" => ("data", BUILTIN[6]),
+        "teselia" => ("teselia", BUILTIN[7]),
+        "musu" => ("musu", BUILTIN[8]),
         _ => ("oscuro", BUILTIN[0]),
     };
     println!("tema: {nombre}");

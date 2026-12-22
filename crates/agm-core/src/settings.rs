@@ -52,6 +52,10 @@ pub fn theme_name(id: ThemeId) -> &'static str {
         ThemeId::VsCode => "vscode",
         ThemeId::Clay => "clay",
         ThemeId::Earth => "earth",
+        ThemeId::MansBestFriend => "mans-best-friend",
+        ThemeId::Data => "data",
+        ThemeId::Teselia => "teselia",
+        ThemeId::Musu => "musu",
         _ => "dark",
     }
 }
@@ -64,6 +68,12 @@ pub fn theme_from_name(name: &str) -> Option<ThemeId> {
         "vscode" | "vs code" | "vs-code" => Some(ThemeId::VsCode),
         "clay" | "arcilla" | "beige" => Some(ThemeId::Clay),
         "earth" | "tierra" => Some(ThemeId::Earth),
+        "mans-best-friend" | "man's best friend" | "man’s best friend" => {
+            Some(ThemeId::MansBestFriend)
+        }
+        "data" => Some(ThemeId::Data),
+        "teselia" | "canciones de teselia" => Some(ThemeId::Teselia),
+        "musu" => Some(ThemeId::Musu),
         _ => None,
     }
 }

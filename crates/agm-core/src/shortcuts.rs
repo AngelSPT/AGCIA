@@ -491,6 +491,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
     sc!("viewer.hscroll", "←/→", Viewer, "Desplazar a los lados"),
     sc!("viewer.edit", "Ctrl+E", Viewer, "Pasar a modo edición"),
     sc!("viewer.back", "Esc", Viewer, "Devolver el foco al terminal"),
+    sc!("editor.complete", "Ctrl+Espacio", Editor, "Autocompletar"),
     sc!("editor.save", "Ctrl+S", Editor, "Guardar"),
     sc!("editor.compare_disk", "F5", Editor, "Comparar con el disco"),
     sc!(
@@ -1791,6 +1792,11 @@ mod tests {
             Some("tree.reload")
         );
         assert_eq!(resolve("F5", Scope::Terminal), None);
+        assert_eq!(resolve("Ctrl+Espacio", Scope::Terminal), None);
+        assert_eq!(
+            resolve("Ctrl+Espacio", Scope::Editor).map(|s| s.id),
+            Some("editor.complete")
+        );
         assert_eq!(
             resolve("F5", Scope::Editor).map(|s| s.id),
             Some("editor.compare_disk")

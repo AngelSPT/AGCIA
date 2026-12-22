@@ -191,7 +191,7 @@ Un archivo abierto desde el árbol o la paleta se muestra **directamente en modo
 - **Cerrar o desacoplar una pestaña** revisa los archivos modificados de ese proyecto. Al cerrar la ventana se revisan los de todos los proyectos abiertos. Si hay varios, **Guardar todos** los procesa en orden, **Revisar** permite decidir archivo por archivo y **Cancelar** detiene el cierre. Un error de escritura o un conflicto interrumpe el guardado. Los cambios ya guardados permanecen en disco y los pendientes siguen disponibles en el editor.
 - **Edición**: flechas, `Inicio`/`Fin`, `Ctrl` más flechas para ir por palabras, `Shift` para seleccionar, `Ctrl+A`, `Ctrl+C`, `Ctrl+X`, `Ctrl+V`, `Ctrl+Z` (deshacer), `Ctrl+Y` o `Ctrl+Shift+Z` (rehacer), `Ctrl+Retroceso` y `Ctrl+Supr` (borrar la palabra anterior o la siguiente), `Tab` (inserta un tabulador). `Esc` quita la selección y, sin selección, devuelve el foco al terminal. Con una imagen en el portapapeles el editor no pega nada y te avisa (pégala en el árbol o en una terminal).
 - **Solo lectura y `Ctrl+E`**: con el foco en el visor de solo lectura, `Ctrl+E` pasa a edición; en el editor, `Ctrl+E` vuelve a solo lectura. En el visor de solo lectura las flechas y `RePág`/`AvPág` desplazan el texto.
-- **Resaltado de sintaxis** para los lenguajes habituales: Rust, Python, CSS/SCSS, HTML, JavaScript/TypeScript, JSON, TOML, YAML, PowerShell, Bash, Markdown, SQL, XML, C/C++, Go, Java, C#, Dockerfile, INI y diff, detectados por extensión, nombre o la primera línea (`#!`). Sin gramática el texto se ve plano.
+- **Resaltado de sintaxis**. El visor y el editor consultan el nombre, las extensiones compuestas y la primera línea del archivo. Por ejemplo, reconocen React con TypeScript, Vue, Svelte, Python, XML de Odoo, Kotlin, Gradle, Dart, Rust, C/C++, C#, SQL, PowerShell y scripts sin extensión con intérprete declarado. Para algunas plantillas usan una gramática cercana. Astro usa TSX, MDX usa Markdown, Blade usa PHP, y Razor y EJS usan HTML. Sin gramática se conserva el texto plano.
 - **Ajuste de línea**: parte las líneas largas al ancho del editor, sin barra de desplazamiento horizontal. Viene activado por defecto en `.md`, `.txt` y archivos sin extensión, y desactivado en código. Se conmuta **por archivo** con `Alt+Shift+Z`, o con el comando **«Ajuste de línea»** de la paleta (`Ctrl+Shift+P`; solo aparece con un archivo abierto). Si quieres el ajuste por defecto también en código, pon `wrap_default_code = true` en `config.toml`, dentro de la carpeta de datos de AGCIA. Conmutar el ajuste conserva el cursor, la selección y la línea que estás leyendo. Con el ajuste, el número de línea solo aparece en la primera fila de cada línea.
   - *Nota sobre NVIDIA:* el overlay de NVIDIA (GeForce Experience) captura `Alt+Z` en todo el sistema y la tecla nunca llega a AGCIA. Por eso el atajo anunciado es `Alt+Shift+Z` (`Alt+Z` sigue funcionando si tu sistema no lo captura, pero ya no figura en la guía); también puedes desactivar el overlay o su atajo.
   - Con el foco en el árbol (por ejemplo, tras un clic simple que abre la vista previa), `Alt+Shift+Z` no hace nada: dale foco al editor primero.
@@ -199,6 +199,15 @@ Un archivo abierto desde el árbol o la paleta se muestra **directamente en modo
 - **Cursor del ratón**: sobre el texto es la «I» de texto; sobre la cabecera, los bordes y los botones es una flecha.
 - **Botones**: los controles (×, +, Guardar, Editar…) usan una superficie algo más clara que el resto, para que se distingan de un vistazo.
 - **Color de git en la cabecera**: si el archivo tiene cambios, su nombre y una letra (M, U, A…) llevan el color de git (ver «Decoración de git»).
+
+### Autocompletar código
+
+Escribe dos caracteres o pulsa `Ctrl+Espacio` para pedir sugerencias. Por ejemplo, en un archivo `.tsx` de React, escribe `useSt` y pulsa `Tab` para completar `useState`. Después de un punto, AGCIA también reconoce miembros ya usados con el mismo nombre, como `cliente.guardar`, y propone opciones para objetos habituales como `console.` en JavaScript y `Modifier.` en Kotlin.
+
+- Usa `↑` y `↓` para recorrer la lista. Un clic o `Tab` acepta la opción. `Esc` la cierra y `Ctrl+Z` deshace la inserción.
+- `Intro` acepta si pediste la lista o escogiste una opción con las flechas. Cuando la lista aparece sola, `Intro` conserva el salto de línea. Con el cursor en medio de una palabra, `Ctrl+Espacio` permite sustituirla entera.
+- En cualquier archivo editable, incluso sin gramática, se buscan identificadores cerca del cursor, en la cabecera y en hasta tres archivos abiertos en memoria del mismo proyecto y lenguaje. Se añaden palabras clave y nombres de API para los lenguajes y frameworks reconocidos por el nombre, las importaciones o el contenido.
+- Todo se calcula localmente. Las sugerencias pueden incluir palabras de comentarios y nombres de APIs que tu versión no tenga. El editor no resuelve tipos ni instala dependencias. La lista se desactiva durante la composición de texto, con selecciones o con varios cursores.
 
 ### Buscar y reemplazar en el archivo
 
@@ -442,11 +451,18 @@ Se maneja solo con teclado: `↑`/`↓` (o `Tab`/`Mayús+Tab`) cambian de campo,
 
 ### Temas
 
-En **Ajustes › Apariencia** puedes elegir entre cinco temas. También puedes abrir la paleta con `Ctrl+Shift+P` y escribir el nombre del tema. El cambio se aplica de inmediato a la ventana, las terminales, el editor, el árbol y este manual. AGCIA recuerda tu elección al reiniciar y conserva las sesiones abiertas.
+En **Ajustes › Apariencia** puedes elegir entre nueve temas. También puedes abrir la paleta con `Ctrl+Shift+P` y escribir el nombre del tema. El cambio se aplica de inmediato a la ventana, las terminales, el editor, el árbol y este manual. AGCIA recuerda tu elección al reiniciar y conserva las sesiones abiertas.
 
 - **Oscuro** es el predeterminado. **Claro** usa tonos neutros y **VS Code** destaca la barra de estado en azul.
 - **Arcilla** combina fondos de arena tostada con texto oscuro.
 - **Tierra** combina superficies marrón oscuro, texto marfil y acentos de cobre. La terminal tiene un fondo casi negro. Escribe «Tema: Tierra» en la paleta para activarlo.
+
+Cuatro temas se inspiran en portadas de álbumes.
+
+- **Man's Best Friend** de Sabrina Carpenter combina marfil, negro y rosa empolvado con detalles carmín.
+- **DATA** de Tainy destaca el rosa pastel y los acentos neón sobre grafito.
+- **Canciones de Teselia** de Suei usa azul tinta con ocre, oliva y rosa.
+- **MUSU** de RMAND combina negro, azul profundo y cobalto.
 
 ### Editar `config.toml` a mano
 
@@ -454,7 +470,7 @@ Puedes editar `config.toml` con cualquier editor; Ajustes conserva tus comentari
 
 | Clave | Qué es |
 |---|---|
-| `theme` | Tema: `dark` (o `oscuro`), `light` (o `claro`), `vscode` (`vs code` o `vs-code`), `clay` (`arcilla` o `beige`), `earth` (`tierra`). Da igual mayúsculas o minúsculas. |
+| `theme` | Tema: `dark` (o `oscuro`), `light` (o `claro`), `vscode` (`vs code` o `vs-code`), `clay` (`arcilla` o `beige`), `earth` (`tierra`), `mans-best-friend`, `data`, `teselia` y `musu`. Da igual mayúsculas o minúsculas. |
 | `cmd` | Comando de las pestañas nuevas (por defecto, `claude`). |
 | `cwd` | Carpeta de la primera pestaña cuando no hay estado guardado. |
 | `paste_confirm` | `true` (por defecto): pide confirmación al pegar texto de 2 o más líneas en una terminal. |
@@ -719,6 +735,7 @@ Con el foco en el editor, en modo edición.
 
 | Atajo | Dónde actúa | Qué hace | Explicación |
 |---|---|---|---|
+| `Ctrl+Espacio` | Editor | Autocompletar | Pide sugerencias. Elige con las flechas y acepta con `Tab`. |
 | `Ctrl+S` | Editor | Guardar | Guarda el archivo y pregunta antes de sobrescribir si cambió en disco desde que lo abriste. |
 | `F5` | Editor | Comparar con el disco | Abre las diferencias de solo lectura ante un cambio externo. Pulsa `Esc` para volver. |
 | `Ctrl+E` | Editor | Volver a solo lectura | Sale del modo edición y vuelve al visor de solo lectura; si hay cambios sin guardar, pregunta qué hacer. |

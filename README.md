@@ -19,6 +19,7 @@ Por ejemplo, puedes dejar a Codex revisando un cambio en un proyecto, ejecutar p
 
 - **Trabajar en varios proyectos.** Abre carpetas de Windows o de WSL, divide la terminal en filas o columnas y guarda distribuciones para reutilizarlas.
 - **Retomar el trabajo.** Las terminales se ejecutan en un servidor de tmux propio. Puedes cerrar la ventana y volver a conectarte mientras las sesiones sigan vivas.
+- **Editar código.** AGCIA detecta la sintaxis y propone nombres del código, palabras clave y sugerencias de frameworks. Pulsa `Ctrl+Espacio` para [autocompletar](docs/manual-usuario.md#autocompletar-código) y `Tab` para aceptar. Puedes elegir entre [nueve temas](docs/manual-usuario.md#temas) y [comparar las cuatro paletas musicales](docs/qa/187.md#capturas-de-windows).
 - **Revisar cambios.** Busca en todo el proyecto, abre una ruta de la terminal con `Ctrl+clic`, compara ediciones externas y revisa las diferencias de Git antes de hacer un commit.
 - **Coordinar agentes.** Consulta el historial, reanuda conversaciones compatibles y envía instrucciones a varias sesiones. Las colas y los datos de uso dependen de la integración de cada agente.
 

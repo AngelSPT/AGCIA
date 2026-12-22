@@ -560,6 +560,10 @@ pub fn theme_label(id: agm_theme::ThemeId) -> &'static str {
         agm_theme::ThemeId::VsCode => "Tema: VS Code",
         agm_theme::ThemeId::Clay => "Tema: Arcilla",
         agm_theme::ThemeId::Earth => "Tema: Tierra",
+        agm_theme::ThemeId::MansBestFriend => "Tema: Man's Best Friend",
+        agm_theme::ThemeId::Data => "Tema: DATA",
+        agm_theme::ThemeId::Teselia => "Tema: Canciones de Teselia",
+        agm_theme::ThemeId::Musu => "Tema: MUSU",
         _ => "Tema: Oscuro",
     }
 }
@@ -1016,6 +1020,10 @@ mod tests {
             "Tema: VS Code",
             "Tema: Arcilla",
             "Tema: Tierra",
+            "Tema: Man's Best Friend",
+            "Tema: DATA",
+            "Tema: Canciones de Teselia",
+            "Tema: MUSU",
         ] {
             assert!(r.contains(&l), "{l}");
         }

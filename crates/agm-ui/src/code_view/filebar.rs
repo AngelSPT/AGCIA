@@ -318,6 +318,8 @@ impl CodeView {
 
     /// Intercambia TODO el estado por `other` y devuelve el anterior; lo que pertenece a la vista (no al archivo) se queda.
     fn swap_state(&mut self, mut other: CodeView) -> CodeView {
+        self.completion = None;
+        self.completion_space = false;
         macro_rules! keep {
             ($($f:ident),* $(,)?) => { $( std::mem::swap(&mut self.$f, &mut other.$f); )* };
         }

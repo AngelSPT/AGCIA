@@ -204,13 +204,7 @@ impl Field {
 
 /// Nombre visible de un tema.
 pub fn theme_label(id: ThemeId) -> &'static str {
-    match id {
-        ThemeId::Light => "Claro",
-        ThemeId::VsCode => "VS Code",
-        ThemeId::Clay => "Arcilla",
-        ThemeId::Earth => "Tierra",
-        _ => "Oscuro",
-    }
+    agm_core::file_menu::theme_label(id).trim_start_matches("Tema: ")
 }
 
 /// Story 114: los patrones ocultos tecleados («a, b, *.log») → lista; vacío = sin patrones. Cada uno debe ser un glob
@@ -844,9 +838,22 @@ mod tests {
             m.step_theme(1),
             Some((Field::Theme, SettingValue::Str("earth".into())))
         );
-        assert_eq!(m.step_theme(1), None, "no da la vuelta");
         assert_eq!(m.theme, ThemeId::Earth);
-        m.step_theme(-4);
+        for (name, key) in [
+            ("Man's Best Friend", "mans-best-friend"),
+            ("DATA", "data"),
+            ("Canciones de Teselia", "teselia"),
+            ("MUSU", "musu"),
+        ] {
+            assert_eq!(
+                m.step_theme(1),
+                Some((Field::Theme, SettingValue::Str(key.into())))
+            );
+            assert_eq!(theme_label(m.theme), name);
+            assert_eq!(agm_core::settings::theme_from_name(name), Some(m.theme));
+        }
+        assert_eq!(m.step_theme(1), None, "no da la vuelta");
+        m.step_theme(-(ThemeId::ALL.len() as i32));
         assert_eq!(m.theme, ThemeId::Dark);
         assert_eq!(theme_label(ThemeId::Light), "Claro");
         assert_eq!(theme_label(ThemeId::Clay), "Arcilla");

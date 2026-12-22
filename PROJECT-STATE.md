@@ -1,6 +1,6 @@
 # Estado del proyecto — gestor-multiproyecto
 
-**Feature activa:** v1.9 — Fin de turno interactivo de Codex (FR-108)
+**Feature activa:** Editor de código y temas inspirados en álbumes (187)
 **Fase:** completado
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
@@ -199,6 +199,7 @@
 | 184 | [tierra](docs/stories/184-tierra.md) | completada | FR-124. [QA aprobada](docs/qa/184.md). |
 | 185 | [permiso-codex](docs/stories/185-permiso-codex.md) | completada | FR-108. Detección del diálogo en la terminal, incluso sin hooks. [QA aprobada](docs/qa/185.md). |
 | 186 | [fin-turno-codex](docs/stories/186-fin-turno-codex.md) | completada | FR-108. Fin y reanudación de turnos de Codex sin `notify`. [QA aprobada](docs/qa/186.md). Commit `8114582`. [Uso y límites de la detección](README.md#conectar-agentes). |
+| 187 | [Editor y temas musicales](docs/manual-usuario.md#autocompletar-código) | completada | Desarrollo directo. Detección de sintaxis, autocompletado local y cuatro temas. [QA aprobada y capturas](docs/qa/187.md). |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
@@ -328,6 +329,14 @@ olders.json`; tope de recientes 10.
 - Notas de consumo de cuota: —
 
 ## Última sesión
+
+- Fecha: 2026-12-22
+- [Historia 187](docs/qa/187.md) completada. El editor y el visor comparten la detección de sintaxis. El autocompletado local combina identificadores, palabras clave y vocabulario de frameworks. Se añadieron los temas Man's Best Friend, DATA, Canciones de Teselia y MUSU.
+- En WSL pasaron 1.444 pruebas distintas de los grupos seleccionados y se omitieron 12. En Windows se comprobó el autocompletado de TSX, deshacer y el cambio entre los cuatro temas con el editor abierto.
+- El [informe de acceso remoto y Android](docs/investigacion/acceso-remoto-y-android.md) compara un panel web privado con una aplicación nativa y evalúa emuladores externos con WHPX. Se consultó la configuración del equipo sin iniciar el emulador. Ambas propuestas siguen en evaluación, sin desarrollo ni ciclo BMAD.
+- Siguiente paso — Probar las sugerencias en proyectos reales y elegir si se quiere evaluar primero el panel móvil de solo lectura o medir una compilación Android con emulador y dispositivo físico.
+
+### Preparación del README
 
 - Fecha: 2026-12-21
 - Se preparó el [README para GitHub](README.md) con capturas, instalación desde código y desde un paquete de Windows, primer proyecto, integración con agentes, atajos y resolución de problemas.

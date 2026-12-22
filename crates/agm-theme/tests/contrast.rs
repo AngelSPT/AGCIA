@@ -1,7 +1,17 @@
 //! NFR-8: contraste WCAG de todos los pares declarados y cobertura de tokens.
 use agm_theme::{contrast, dark, luminance, Min, Pair, Role, Token, BUILTIN, PAIRS, WHITE};
 
-const NOMBRES: [&str; BUILTIN.len()] = ["Oscuro", "Claro", "VS Code", "Arcilla", "Tierra"];
+const NOMBRES: [&str; BUILTIN.len()] = [
+    "Oscuro",
+    "Claro",
+    "VS Code",
+    "Arcilla",
+    "Tierra",
+    "Man's Best Friend",
+    "DATA",
+    "Canciones de Teselia",
+    "MUSU",
+];
 
 fn uncovered(pairs: &[Pair]) -> Vec<Token> {
     Token::all()

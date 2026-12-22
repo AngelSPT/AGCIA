@@ -53,6 +53,28 @@ fn conmutar_invalida_term_syntect_y_editor() {
     assert_ne!(inc.spans(0).cloned(), inc_dark);
     assert!(!inc.sync_theme());
 
+    // Los cuatro temas de álbum deben actualizar también un archivo ya abierto.
+    for id in [
+        ThemeId::MansBestFriend,
+        ThemeId::Data,
+        ThemeId::Teselia,
+        ThemeId::Musu,
+    ] {
+        assert!(set_active(id));
+        let theme = active();
+        assert_eq!(def_bg(), rgb3(theme.terminal.bg));
+        assert_eq!(def_fg(), rgb3(theme.terminal.fg));
+        for (i, color) in theme.terminal.ansi.iter().enumerate() {
+            assert_eq!(ansi(i), rgb3(*color));
+        }
+        assert!(inc.sync_theme());
+        assert!(inc.advance(&mut |i| v.get(i).cloned(), v.len(), Duration::from_secs(5)));
+        let spans = inc.spans(0).unwrap();
+        assert!(spans.iter().any(|(_, c)| *c == theme.syntax.keyword));
+        assert!(spans.iter().any(|(_, c)| *c == theme.syntax.function));
+        assert!(spans.iter().any(|(_, c)| *c == theme.syntax.number));
+    }
+
     // vuelta al Oscuro: idénticos a antes
     assert!(set_active(ThemeId::Dark));
     assert_eq!((def_bg(), def_fg(), ansi(3)), (bg0, fg0, a3));

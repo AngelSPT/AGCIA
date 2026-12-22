@@ -417,16 +417,34 @@ impl EditState {
     pub fn replace(&mut self, r: Range<usize>, text: &str) -> Result<(), SaveError> {
         let (start, before) = (r.start.min(self.len()), self.len());
         self.doc.replace(r.clone(), text)?;
-        self.collapse_cursors();
         // el texto se normaliza a `\n`: la longitud insertada sale de la diferencia
         let removed = r.end.min(before).saturating_sub(start);
         let inserted = (self.len() + removed).saturating_sub(before);
-        self.cursor = start + inserted;
+        self.finish_replacement(start, start + inserted);
+        Ok(())
+    }
+
+    /// Una sola palabra, incluso sin prefijo tras un punto. El lote separa el
+    /// deshacer de la escritura, pero basta volver a medir una línea.
+    pub(crate) fn complete_word(
+        &mut self,
+        range: Range<usize>,
+        word: &str,
+    ) -> Result<(), SaveError> {
+        let start = range.start;
+        let end = start + word.chars().count();
+        self.doc.batch(&[(range, word.to_owned())], (end, end))?;
+        self.finish_replacement(start, end);
+        Ok(())
+    }
+
+    fn finish_replacement(&mut self, start: usize, end: usize) {
+        self.collapse_cursors();
+        self.cursor = end;
         self.anchor = self.cursor;
         self.note_edit(start);
         self.grow_cols(self.cursor);
         self.preedit.clear();
-        Ok(())
     }
     pub fn backspace(&mut self, word: bool) -> Result<(), SaveError> {
         if self.has_sel() {

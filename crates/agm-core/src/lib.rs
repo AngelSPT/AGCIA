@@ -7,6 +7,7 @@ pub mod cli_open;
 pub mod clipimg;
 pub mod clock;
 pub mod codex;
+pub mod completion;
 #[cfg(windows)]
 pub mod conpty;
 pub mod cursors;

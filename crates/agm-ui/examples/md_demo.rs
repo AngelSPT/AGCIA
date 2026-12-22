@@ -32,13 +32,7 @@ struct Root {
 }
 
 fn theme_id(s: &str) -> agm_theme::ThemeId {
-    match s {
-        "light" => agm_theme::ThemeId::Light,
-        "vscode" => agm_theme::ThemeId::VsCode,
-        "clay" | "arcilla" => agm_theme::ThemeId::Clay,
-        "earth" | "tierra" => agm_theme::ThemeId::Earth,
-        _ => agm_theme::ThemeId::Dark,
-    }
+    agm_core::settings::theme_from_name(s).unwrap_or(agm_theme::ThemeId::Dark)
 }
 
 impl Render for Root {

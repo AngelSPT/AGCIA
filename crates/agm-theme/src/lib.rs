@@ -5,6 +5,7 @@
 //! tema oscuro (S32/S43); la story 100 añade Claro y VS Code. v1.7 (story 99): tema ACTIVO conmutable (`active()`, `set_active`, `generation()`); `dark()` queda
 //! solo para tests y ejemplos (S275). Los colores son `u32` RGB (`0xRRGGBB`).
 
+mod albums;
 mod clay;
 mod contrast;
 mod dark;
@@ -14,6 +15,7 @@ mod metrics;
 mod token;
 mod vscode;
 
+pub use albums::{DATA, MANS_BEST_FRIEND, MUSU, TESELIA};
 pub use clay::CLAY;
 pub use contrast::{contrast, luminance, Min, Pair, PAIRS, WHITE};
 pub use dark::{dark, DARK};
@@ -24,7 +26,7 @@ pub use vscode::VSCODE;
 
 use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
 
-/// Identificador de un tema registrado: Oscuro (el normal), Claro, VS Code, Arcilla y Tierra. `Test` existe solo
+/// Identificador de un tema registrado. `Test` existe solo
 /// en los tests (y con la feature `test-theme`) para probar la conmutación (S273); va siempre el último.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -34,42 +36,67 @@ pub enum ThemeId {
     VsCode = 2,
     Clay = 3,
     Earth = 4,
+    MansBestFriend = 5,
+    Data = 6,
+    Teselia = 7,
+    Musu = 8,
     #[cfg(any(test, feature = "test-theme"))]
-    Test = 5,
+    Test = 9,
 }
 
 impl ThemeId {
     /// Los temas de producción, en el orden de `BUILTIN`.
-    pub const ALL: [ThemeId; 5] = [
+    pub const ALL: [ThemeId; 9] = [
         ThemeId::Dark,
         ThemeId::Light,
         ThemeId::VsCode,
         ThemeId::Clay,
         ThemeId::Earth,
+        ThemeId::MansBestFriend,
+        ThemeId::Data,
+        ThemeId::Teselia,
+        ThemeId::Musu,
     ];
 
     fn from_u8(v: u8) -> ThemeId {
-        match v {
-            1 => ThemeId::Light,
-            2 => ThemeId::VsCode,
-            3 => ThemeId::Clay,
-            4 => ThemeId::Earth,
-            #[cfg(any(test, feature = "test-theme"))]
-            5 => ThemeId::Test,
-            _ => ThemeId::Dark,
+        #[cfg(any(test, feature = "test-theme"))]
+        if v == Self::Test as u8 {
+            return Self::Test;
         }
+        Self::ALL.get(usize::from(v)).copied().unwrap_or(Self::Dark)
     }
 }
 
 /// Los temas reales, indexados por `ThemeId as usize`. Los tests de contraste/literales/paridad recorren ESTA
 /// lista (no `THEMES`, que con la feature `test-theme` lleva además el tema de prueba, ilegible a propósito).
-pub static BUILTIN: [&Theme; 5] = [&DARK, &LIGHT, &VSCODE, &CLAY, &EARTH];
+pub static BUILTIN: [&Theme; ThemeId::ALL.len()] = [
+    &DARK,
+    &LIGHT,
+    &VSCODE,
+    &CLAY,
+    &EARTH,
+    &MANS_BEST_FRIEND,
+    &DATA,
+    &TESELIA,
+    &MUSU,
+];
 
 /// Temas registrados, indexados por `ThemeId as usize`.
 #[cfg(not(any(test, feature = "test-theme")))]
-pub static THEMES: [&Theme; 5] = BUILTIN;
+pub static THEMES: [&Theme; BUILTIN.len()] = BUILTIN;
 #[cfg(any(test, feature = "test-theme"))]
-pub static THEMES: [&Theme; 6] = [&DARK, &LIGHT, &VSCODE, &CLAY, &EARTH, &test_theme::ALT];
+pub static THEMES: [&Theme; BUILTIN.len() + 1] = [
+    &DARK,
+    &LIGHT,
+    &VSCODE,
+    &CLAY,
+    &EARTH,
+    &MANS_BEST_FRIEND,
+    &DATA,
+    &TESELIA,
+    &MUSU,
+    &test_theme::ALT,
+];
 
 #[cfg(any(test, feature = "test-theme"))]
 mod test_theme {

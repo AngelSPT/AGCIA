@@ -33,6 +33,7 @@ use std::time::Instant;
 mod closing;
 pub use closing::{ClosePlan, CloseTarget, PendingFile};
 mod comparison;
+mod completion;
 mod diffmarks;
 pub(crate) use diffmarks::{DiffList, DiffRows};
 mod editing;
@@ -194,6 +195,9 @@ pub struct CodeView {
     gate: InputGate,
     /// Modo edición: el documento vivo (`None` = visor de solo lectura).
     edit: Option<Box<EditState>>,
+    completion: Option<completion::Menu>,
+    /// Descartar el WM_CHAR de Ctrl+Espacio en Windows.
+    completion_space: bool,
     /// Documento leído que espera la confirmación de Windows-1252 antes de entrar en edición.
     staged: Option<Box<EditState>>,
     busy: Busy,
@@ -414,6 +418,8 @@ impl CodeView {
             pool,
             gate,
             edit: None,
+            completion: None,
+            completion_space: false,
             staged: None,
             busy: Busy::No,
             notice: None,
@@ -1233,6 +1239,13 @@ impl Render for CodeView {
             }
         } else {
             self.focus_seen.set(false);
+            self.completion = None;
+            self.completion_space = false;
+        }
+        if self.completion.is_some()
+            && (!self.may_complete() || self.bar_moved.get() || self.hbar_to.get().is_some())
+        {
+            self.completion = None;
         }
         if !reading {
             self.settle_hscroll(); // story 146: barra horizontal y acotado del desplazamiento
@@ -1599,6 +1612,9 @@ impl Render for CodeView {
             .on_scroll({
                 let (list, y0) = (self.scroll.clone(), y0.clone());
                 cx.listener(move |this, ev: &ScrollEvent, _w, cx| {
+                    if this.completion.take().is_some() {
+                        cx.notify();
+                    }
                     if this.is_image() || this.preview_mode() == mdpreview::Mode::Reading {
                         return; // la rueda de la imagen la atiende su lienzo
                     }

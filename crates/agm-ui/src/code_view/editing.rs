@@ -87,6 +87,10 @@ impl CodeView {
             self.dismiss_dialog(cx);
         }
         self.path = new.clone();
+        self.completion = None;
+        if let Some(st) = self.edit.as_mut() {
+            st.hl = viewer::IncHighlighter::new(&new, &st.doc.line(0).unwrap_or_default());
+        }
         self.files.rename(&old, &new); // story 136: la ranura sigue al archivo
         cx.emit(CodeEvent::FilesChanged);
         cx.notify();
@@ -252,6 +256,7 @@ impl CodeView {
     }
 
     fn install(&mut self, st: Box<EditState>, cx: &mut Context<Self>) {
+        self.completion = None;
         // Story 68: lo que se acaba de leer es lo que se sabe del disco (hash del documento y su tope de lectura)
         self.disk = Some(DiskStamp::of_sha(
             st.doc.base_sha256.as_deref().unwrap_or(""),
@@ -274,6 +279,7 @@ impl CodeView {
 
     /// Sale del modo edición (sin cambios pendientes) y relee el visor de solo lectura.
     fn leave_edit(&mut self, cx: &mut Context<Self>) {
+        self.completion = None;
         self.stop_drag();
         self.edit = None;
         self.staged = None;
@@ -769,6 +775,7 @@ impl CodeView {
     }
 
     pub(super) fn touched(&mut self, cx: &mut Context<Self>) {
+        self.completion = None;
         self.notice = self
             .notice
             .take()
@@ -783,6 +790,9 @@ impl CodeView {
     pub(super) fn edit_key(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) -> bool {
         if self.dialog.is_some() {
             return true; // con un diálogo abierto, el espacio de trabajo reparte las teclas; aquí nada
+        }
+        if self.completion_key(&ev.keystroke, cx) {
+            return true;
         }
         if ev.keystroke.key == "f5"
             && ev.keystroke.modifiers == Modifiers::default()
@@ -1085,6 +1095,9 @@ impl CodeView {
     ) {
         // Un modal de la ventana puede dejar el foco en el editor. También
         // WM_CHAR/IME debe respetar su guard, aunque no pase por los atajos.
+        if std::mem::take(&mut self.completion_space) && text == " " {
+            return;
+        }
         if self.gate.blocked() || self.dialog.is_some() || text.is_empty() {
             return;
         }
@@ -1136,8 +1149,12 @@ impl CodeView {
                 }
             }
         }
-        let _ = st.replace(r, text);
+        let trigger = text.chars().count() == 1 && st.preedit.is_empty() && r.is_empty();
+        let changed = st.replace(r, text).is_ok();
         self.touched(cx);
+        if changed && trigger {
+            self.complete(false, cx);
+        }
     }
 
     // ------------------------------------------------------------------ ratón
@@ -1877,6 +1894,7 @@ impl CodeView {
                 .absolute()
                 .size_full(),
             )
+            .children(self.completion_view(cx))
             .into_any_element()
     }
 
@@ -2270,6 +2288,7 @@ impl EntityInputHandler for CodeView {
         }
         if let Some(st) = self.edit.as_mut() {
             st.preedit = new_text.to_string();
+            self.completion = None;
         }
         cx.notify();
     }

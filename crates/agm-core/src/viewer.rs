@@ -178,6 +178,11 @@ pub fn theme_from_tokens(t: &agm_theme::Theme) -> Theme {
         ("constant, support.constant, constant.character.escape, constant.language", s.constant),
         ("entity.name.function, support.function, variable.function, meta.function-call entity.name, entity.name.function.decorator, meta.annotation", s.function),
         ("entity.name.type, entity.name.class, entity.name.struct, entity.name.enum, entity.name.trait, entity.name.namespace, entity.other.inherited-class, support.type, support.class, storage.type.numeric, storage.type.primitive, entity.other.attribute-name", s.r#type),
+        // Claves de datos, variables, parámetros y marcadores de plantillas que quedaban como texto.
+        ("meta.mapping.key.json string, variable.other.env, entity.name.section, markup.heading", s.keyword),
+        ("variable.parameter, variable.other.php, variable.other.jinja2, entity.name.variable.kotlin, variable.other.constant", s.constant),
+        ("storage.type.buildin.kotlin, entity.other.jinja2.delimiter", s.r#type),
+        ("markup.raw.inline, markup.underline.link", s.string),
         // Story 54: PowerShell (`$x`, `$env:PATH`, `$_`; cmdlets ya salen por `support.function`) y diff/patch.
         ("variable.other.readwrite.powershell, variable.other.readwrite.powershell punctuation.definition.variable, support.variable.automatic.powershell, support.variable.automatic.powershell punctuation.definition.variable, support.variable.drive.powershell", s.constant),
         ("markup.deleted, markup.deleted punctuation", s.keyword),
@@ -215,96 +220,12 @@ pub fn preload() {
     let _ = assets();
 }
 
-/// Sintaxis por nombre exacto de la tabla de complementos (story 54): extensiones/nombres que el volcado no asocia
-/// o asocia a otra gramática (p. ej. `conf` cae en nginx; aquí va a INI).
-const EXT_OVERRIDES: &[(&str, &str)] = &[
-    ("conf", "INI"),
-    ("psm1", "PowerShell"),
-    ("psd1", "PowerShell"),
-    ("ps1xml", "XML"),
-    ("zsh", "Bourne Again Shell (bash)"),
-    ("patch", "Diff"),
-    ("jsx", "JavaScript (Babel)"),
-];
+mod language;
+pub use language::detect_syntax;
 
-/// Nombres de archivo completos (en minúsculas) sin extensión útil.
-const NAME_OVERRIDES: &[(&str, &str)] = &[
-    (".zshrc", "Bourne Again Shell (bash)"),
-    (".zprofile", "Bourne Again Shell (bash)"),
-    (".zshenv", "Bourne Again Shell (bash)"),
-    (".profile", "Bourne Again Shell (bash)"),
-    ("containerfile", "Dockerfile"),
-];
-
-/// Intérpretes del shebang que la primera línea del volcado no reconoce.
-const SHEBANGS: &[(&str, &str)] = &[
-    ("pwsh", "PowerShell"),
-    ("powershell", "PowerShell"),
-    ("zsh", "Bourne Again Shell (bash)"),
-    ("dash", "Bourne Again Shell (bash)"),
-];
-
-/// Elige la sintaxis: tabla de nombre/extensión, extensión del volcado (también en minúsculas), nombre completo,
-/// `Dockerfile.*`/`*.dockerfile` y, al final, primera línea / shebang. `None` => texto plano.
-pub fn detect_syntax(
-    ss: &'static SyntaxSet,
-    path: &str,
-    first_line: &str,
-) -> Option<&'static SyntaxReference> {
-    let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
-    let lname = name.to_lowercase();
-    let ext = name.rsplit_once('.').map(|x| x.1).unwrap_or("");
-    let lext = ext.to_lowercase();
-    let by_name = |n: &str| ss.find_syntax_by_name(n);
-    let found = NAME_OVERRIDES
-        .iter()
-        .find(|(k, _)| *k == lname)
-        .and_then(|(_, n)| by_name(n))
-        .or_else(|| {
-            EXT_OVERRIDES
-                .iter()
-                .find(|(k, _)| *k == lext)
-                .and_then(|(_, n)| by_name(n))
-        })
-        .or_else(|| {
-            if lname.starts_with("dockerfile") || lname.starts_with("containerfile") {
-                by_name("Dockerfile")
-            } else {
-                None
-            }
-        })
-        .or_else(|| {
-            if ext.is_empty() {
-                None
-            } else {
-                ss.find_syntax_by_extension(ext)
-            }
-        })
-        .or_else(|| {
-            if lext.is_empty() {
-                None
-            } else {
-                ss.find_syntax_by_extension(&lext)
-            }
-        })
-        .or_else(|| ss.find_syntax_by_extension(name))
-        .or_else(|| {
-            let fl = first_line.trim_start();
-            if fl.starts_with("#!") {
-                let interp = fl
-                    .split_whitespace()
-                    .flat_map(|w| w.rsplit('/').next())
-                    .find(|w| *w != "env" && !w.starts_with('-'));
-                if let Some(i) = interp {
-                    if let Some((_, n)) = SHEBANGS.iter().find(|(k, _)| i.starts_with(k)) {
-                        return by_name(n);
-                    }
-                }
-            }
-            None
-        })
-        .or_else(|| ss.find_syntax_by_first_line(first_line));
-    found.filter(|s| s.name != "Plain Text")
+// Tope común a la detección, el visor y el editor. Tampoco se recorre entero un minificado.
+fn too_long(line: &str) -> bool {
+    line.len() > MAX_LINE_CHARS && line.chars().nth(MAX_LINE_CHARS).is_some()
 }
 
 /// Un tramo coloreado de una línea: rango en bytes y color `0xRRGGBB`.
@@ -320,17 +241,10 @@ pub struct Highlighter {
 impl Highlighter {
     /// Elige el lenguaje por extensión/nombre; si no, por la primera línea (`#!/usr/bin/env python`, `<?xml`).
     pub fn new(path: &str, first_line: &str) -> Self {
-        let a = assets();
-        let syn = detect_syntax(&a.ss, path, first_line);
-        match syn {
-            Some(s) => Highlighter {
-                hl: Some(HighlightLines::new(s, syn_theme())),
-                language: s.name.clone(),
-            },
-            None => Highlighter {
-                hl: None,
-                language: "Texto".into(),
-            },
+        let (syntax, language) = language::for_file(path, first_line);
+        Highlighter {
+            hl: syntax.map(|s| HighlightLines::new(s, syn_theme())),
+            language,
         }
     }
 
@@ -340,7 +254,7 @@ impl Highlighter {
             return Vec::new();
         };
         // Una línea cortada por `MAX_LINE_CHARS` no se analiza: evita el coste de minificados.
-        if text.ends_with('…') && text.chars().count() > MAX_LINE_CHARS {
+        if too_long(text) {
             return Vec::new();
         }
         let mut with_nl = String::with_capacity(text.len() + 1);
@@ -395,11 +309,9 @@ pub struct IncHighlighter {
 impl IncHighlighter {
     /// Mismo criterio de lenguaje que [`Highlighter::new`].
     pub fn new(path: &str, first_line: &str) -> Self {
-        let a = assets();
-        let syntax = detect_syntax(&a.ss, path, first_line);
+        let (syntax, language) = language::for_file(path, first_line);
         let theme_gen = agm_theme::generation();
         let hl = syntect::highlighting::Highlighter::new(syn_theme());
-        let language = syntax.map_or_else(|| "Texto".to_string(), |s| s.name.clone());
         let mut h = IncHighlighter {
             syntax,
             hl,
@@ -502,7 +414,7 @@ impl IncHighlighter {
             let Some((ps, hs)) = self.cur.as_mut() else {
                 return true;
             };
-            let sp = if text.chars().count() > MAX_LINE_CHARS {
+            let sp = if too_long(&text) {
                 Vec::new() // minificados: ni se analizan (el estado sigue por la línea siguiente)
             } else {
                 let mut with_nl = String::with_capacity(text.len() + 1);
