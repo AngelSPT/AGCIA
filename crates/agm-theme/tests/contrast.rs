@@ -666,3 +666,16 @@ fn tierra_reserva_el_fondo_mas_oscuro_para_la_terminal() {
         assert!(contrast(*ink, EARTH.terminal.bg) >= 4.5);
     }
 }
+
+#[test]
+fn mans_best_friend_conserva_el_marfil_y_la_barra_oscura() {
+    let t = &agm_theme::MANS_BEST_FRIEND;
+    for paper in [t.bg.base, t.terminal.bg] {
+        let [_, r, g, b] = paper.to_be_bytes();
+        assert!(r.abs_diff(g) <= 5 && g >= b && luminance(paper) > 0.9);
+        assert!(contrast(t.status_bar.bg, paper) > 12.);
+    }
+    assert!(contrast(t.status_bar.fg_muted, t.status_bar.hover) >= 4.5);
+    assert!(contrast(t.accent.base, t.bg.base) >= 4.5);
+    assert!(contrast(t.status_bar.border, t.status_bar.bg) >= 3.);
+}

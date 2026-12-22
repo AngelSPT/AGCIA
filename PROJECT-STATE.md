@@ -200,6 +200,7 @@
 | 185 | [permiso-codex](docs/stories/185-permiso-codex.md) | completada | FR-108. Detección del diálogo en la terminal, incluso sin hooks. [QA aprobada](docs/qa/185.md). |
 | 186 | [fin-turno-codex](docs/stories/186-fin-turno-codex.md) | completada | FR-108. Fin y reanudación de turnos de Codex sin `notify`. [QA aprobada](docs/qa/186.md). Commit `8114582`. [Uso y límites de la detección](README.md#conectar-agentes). |
 | 187 | [Editor y temas musicales](docs/manual-usuario.md#autocompletar-código) | completada | Desarrollo directo. Detección de sintaxis, autocompletado local y cuatro temas. [QA aprobada y capturas](docs/qa/187.md). |
+| 188 | [Paleta de Man's Best Friend](docs/qa/188.md) | completada | Colores tomados de la portada facilitada. QA aprobada y comprobación visual en Windows. Se conservan los otros ocho temas. |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
@@ -329,6 +330,13 @@ olders.json`; tope de recientes 10.
 - Notas de consumo de cuota: —
 
 ## Última sesión
+
+- Fecha: 2026-12-22
+- Se ajustó únicamente [Man's Best Friend](docs/qa/188.md) con muestras de la portada. El editor y la terminal usan marfil. La barra inferior combina marrón oscuro y cobre. Se conservan la configuración del usuario y los demás temas.
+- Pasaron 76 pruebas y los 286 pares de contraste. Se compararon capturas de la misma ventana en Windows y se instaló el ejecutable comprobado. Respaldo guardado en `agcia.bak-20261222-194251.exe`.
+- Siguiente paso — Al terminar el trabajo en curso, cerrar y abrir AGCIA para cargar la nueva paleta.
+
+### Cierre de la historia 187
 
 - Fecha: 2026-12-22
 - [Historia 187](docs/qa/187.md) completada. El editor y el visor comparten la detección de sintaxis. El autocompletado local combina identificadores, palabras clave y vocabulario de frameworks. Se añadieron los temas Man's Best Friend, DATA, Canciones de Teselia y MUSU.

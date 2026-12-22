@@ -459,7 +459,7 @@ En **Ajustes › Apariencia** puedes elegir entre nueve temas. También puedes a
 
 Cuatro temas se inspiran en portadas de álbumes.
 
-- **Man's Best Friend** de Sabrina Carpenter combina marfil, negro y rosa empolvado con detalles carmín.
+- **Man's Best Friend** de Sabrina Carpenter combina fondos marfil, sombras malva y una barra de estado marrón oscuro con detalles cobre y carmín.
 - **DATA** de Tainy destaca el rosa pastel y los acentos neón sobre grafito.
 - **Canciones de Teselia** de Suei usa azul tinta con ocre, oliva y rosa.
 - **MUSU** de RMAND combina negro, azul profundo y cobalto.

@@ -141,50 +141,60 @@ impl Album {
     }
 }
 
-/// Sabrina Carpenter. Cortinas marfil, alfombra rosa empolvado y vestido negro.
-pub static MANS_BEST_FRIEND: Theme = Album {
-    bg: Bg {
-        base: 0xF7EFEC,
-        surface: 0xEFE1DE,
-        raised: 0xE0C7C1,
-        overlay: 0xFFF9F4,
+/// Sabrina Carpenter. Marfil de las cortinas, sombras malva, cobre y carmín.
+/// El marrón casi negro del vestido enmarca la barra de estado.
+pub static MANS_BEST_FRIEND: Theme = Theme {
+    status_bar: StatusBar {
+        bg: 0x311B1A,
+        fg: 0xFBFBF5,
+        fg_muted: 0xF0BCAC,
+        hover: 0x55302D,
+        border: 0xD27C6D,
     },
-    fg: Fg {
-        primary: 0x251719,
-        secondary: 0x482A30,
-        muted: 0x654348,
-    },
-    accent: Accent {
-        base: 0x8D293C,
-        hover: 0x5E182A,
-        on_accent: 0xFFF7F1,
-        text: 0x792337,
-    },
-    terminal: Terminal {
-        fg: 0x28191B,
-        bg: 0xFFF9F4,
-        cursor: 0x852738,
-        selection: 0xEBC7C0,
-        ansi: [
-            0x271517, 0x972533, 0x305C40, 0x804500, 0x36537B, 0x803968, 0x195D63, 0x533434,
-            0x725054, 0xAB2E3A, 0x376D4E, 0x925507, 0x425F92, 0x974578, 0x206A72, 0x23171A,
+    ..Album {
+        bg: Bg {
+            base: 0xFAF7F0,
+            surface: 0xECE9EC,
+            raised: 0xEDC8BB,
+            overlay: 0xFFFCF8,
+        },
+        fg: Fg {
+            primary: 0x311B1A,
+            secondary: 0x4B2B2B,
+            muted: 0x68474B,
+        },
+        accent: Accent {
+            base: 0x92303B,
+            hover: 0x641E2C,
+            on_accent: 0xFBFBF5,
+            text: 0x842331,
+        },
+        terminal: Terminal {
+            fg: 0x321C1B,
+            bg: 0xFBFBF5,
+            cursor: 0x92303B,
+            selection: 0xF2CFC6,
+            ansi: [
+                0x311B1A, 0x92303B, 0x375E47, 0x8B4E1D, 0x45567A, 0x82395C, 0x345E62, 0x533632,
+                0x775559, 0xB62E3D, 0x466E4E, 0x9C4F42, 0x536597, 0x9B446D, 0x396F74, 0x211314,
+            ],
+        },
+        syntax: Syntax {
+            comment: 0x704F54,
+            keyword: 0x92303B,
+            string: 0x803B20,
+            number: 0x704270,
+            function: 0x414B71,
+            r#type: 0x245650,
+            constant: 0x812D54,
+            punct: 0x55302D,
+        },
+        tab_colors: [
+            0x931E2A, 0x893D27, 0x714604, 0x27573A, 0x205459, 0x384C77, 0x643F75, 0x8A2652,
         ],
-    },
-    syntax: Syntax {
-        comment: 0x67454D,
-        keyword: 0x94243B,
-        string: 0x783D1C,
-        number: 0x67428A,
-        function: 0x364975,
-        r#type: 0x125A53,
-        constant: 0x842F68,
-        punct: 0x533435,
-    },
-    tab_colors: [
-        0x951D26, 0x8A370D, 0x684C02, 0x225834, 0x125555, 0x244F81, 0x603D86, 0x90215C,
-    ],
-}
-.theme(&LIGHT);
+    }
+    .theme(&LIGHT)
+};
 
 /// Tainy. Metal grafito, pelo rosa pastel y cableado de colores eléctricos.
 pub static DATA: Theme = Album {
