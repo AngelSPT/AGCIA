@@ -29,6 +29,14 @@ pub struct Network {
     pub phones: Vec<Phone>,
 }
 
+/// Consentimiento del PC para un único vínculo. Compartir texto requiere envío.
+#[derive(Clone, Copy, Default)]
+pub struct Limits {
+    pub submit: bool,
+    pub decide: bool,
+    pub share_answer: bool,
+}
+
 const NO_DEVICE: &str =
     "No hay teléfonos Android conectados a Tailscale. Conecta el teléfono y vuelve a buscar.";
 const OCCUPIED: &str = "Tailscale Serve ya tiene una configuración. Remote no la ha modificado.";
@@ -154,10 +162,12 @@ impl Session {
         index: usize,
         distro: &str,
         project: &str,
-        submit: bool,
-        decide: bool,
+        limits: Limits,
     ) -> Result<Self, String> {
         let phone = network.phones.get(index).ok_or(NO_DEVICE)?.clone();
+        if limits.share_answer && !limits.submit {
+            return Err("Activa el envío de instrucciones para compartir la respuesta.".into());
+        }
         if distro.trim().is_empty()
             || distro.starts_with('-')
             || distro.chars().any(char::is_control)
@@ -172,8 +182,9 @@ impl Session {
             origin: network.origin.clone(),
             project: project.to_owned(),
             ips: phone.ips.clone(),
-            submit,
-            decide,
+            submit: limits.submit,
+            decide: limits.decide,
+            share_answer: limits.share_answer,
         };
         let (commands, inbox) = mpsc::sync_channel(4);
         let (out, events) = mpsc::sync_channel(64);

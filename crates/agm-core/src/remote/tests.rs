@@ -48,8 +48,18 @@ fn selects_only_online_android_with_private_ips_and_verified_origin() {
     ] {
         assert!(magic_dns(host).is_none());
     }
-    assert!(Session::start(&network, 1, "Ubuntu", "/tmp", false, false).is_err());
-    assert!(Session::start(&network, 0, "Ubuntu", "C:/src", false, false).is_err());
+    assert!(Session::start(&network, 1, "Ubuntu", "/tmp", Limits::default()).is_err());
+    assert!(Session::start(&network, 0, "Ubuntu", "C:/src", Limits::default()).is_err());
+}
+
+#[test]
+fn rejects_answer_sharing_without_submission_before_starting() {
+    let network = parse_network(&status()).unwrap();
+    let limits = Limits {
+        share_answer: true,
+        ..Limits::default()
+    };
+    assert!(Session::start(&network, 0, "Ubuntu", "/tmp", limits).is_err());
 }
 
 #[test]
@@ -154,6 +164,7 @@ fn exercise(lab: &Lab) -> (Result<(), String>, Receiver<Result<Event, String>>) 
         ips: phone.ips.clone(),
         submit: false,
         decide: false,
+        share_answer: false,
     };
     let (commands, inbox) = mpsc::sync_channel(1);
     let (out, events) = mpsc::sync_channel(4);

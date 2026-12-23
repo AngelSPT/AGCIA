@@ -51,6 +51,7 @@ enum Action {
     Discover,
     Phone(usize),
     ToggleSubmit,
+    ToggleShareAnswer,
     ToggleDecide,
     Start,
     Invite,
@@ -226,9 +227,8 @@ impl WorkspaceView {
                     panel.selection = Some(i);
                 }
             }
-            Action::ToggleSubmit if setup => {
-                panel.access.limits.submit = !panel.access.limits.submit
-            }
+            Action::ToggleSubmit if setup => panel.access.toggle_submit(),
+            Action::ToggleShareAnswer if setup => panel.access.toggle_share_answer(),
             Action::ToggleDecide if setup => {
                 panel.access.limits.decide = !panel.access.limits.decide
             }
@@ -332,14 +332,7 @@ impl WorkspaceView {
         };
         panel.focus_pending = true;
         let limits = panel.access.limits;
-        match Session::start(
-            network,
-            index,
-            &project.distro,
-            &project.path,
-            limits.submit,
-            limits.decide,
-        ) {
+        match Session::start(network, index, &project.distro, &project.path, limits) {
             Ok(session) => {
                 panel.session = Some(session);
                 panel.access.phase = Phase::Preparing;

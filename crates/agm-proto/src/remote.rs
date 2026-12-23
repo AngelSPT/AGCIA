@@ -11,6 +11,9 @@ pub struct Start {
     pub ips: Vec<IpAddr>,
     pub submit: bool,
     pub decide: bool,
+    // La versión 196 rechaza campos desconocidos. Solo enviar el nuevo con consentimiento.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub share_answer: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -62,4 +65,29 @@ pub enum Event {
     Revoked,
     Expired,
     Failed,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn respuestas_solo_con_consentimiento_y_compatibles_con_el_auxiliar_196() {
+        let legacy = json!({
+            "project": "/tmp/proyecto", "origin": "https://pc.red.ts.net",
+            "ips": ["100.64.2.1"], "submit": true, "decide": false
+        });
+        let mut start: Start = serde_json::from_value(legacy.clone()).unwrap();
+        assert!(!start.share_answer);
+        assert_eq!(serde_json::to_value(&start).unwrap(), legacy);
+        start.share_answer = true;
+        let enabled = serde_json::to_value(&start).unwrap();
+        assert_eq!(enabled["share_answer"], true);
+        assert!(
+            serde_json::from_value::<Start>(enabled)
+                .unwrap()
+                .share_answer
+        );
+    }
 }

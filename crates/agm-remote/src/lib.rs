@@ -39,7 +39,7 @@ use tokio::{
     time::timeout,
 };
 
-const USAGE: &str = "agm-remote --project <ruta absoluta en WSL> [--port 0] [--socket agm] [--origin https://<pc>.<red>.ts.net [--defer-qr]] [--codex <binario absoluto>]";
+const USAGE: &str = "agm-remote --project <ruta absoluta en WSL> [--port 0] [--socket agm] [--origin https://<pc>.<red>.ts.net [--defer-qr]] [--codex <binario absoluto> [--share-answer]]";
 const READ_TIMEOUT: Duration = Duration::from_secs(3);
 const MAX_BODY: usize = 16 * 1024;
 // Un byte del texto de la instrucción puede ocupar seis bytes con escape JSON.
@@ -53,6 +53,7 @@ struct Options {
     origin: Option<Origin>,
     defer_qr: bool,
     codex: Option<String>,
+    share_answer: bool,
 }
 
 fn options(mut args: impl Iterator<Item = OsString>) -> Option<Options> {
@@ -60,7 +61,15 @@ fn options(mut args: impl Iterator<Item = OsString>) -> Option<Options> {
     let mut origin = None;
     let mut defer_qr = false;
     let mut codex = None;
+    let mut share_answer = false;
     while let Some(key) = args.next() {
+        if key == "--share-answer" {
+            if share_answer {
+                return None;
+            }
+            share_answer = true;
+            continue;
+        }
         if key == "--defer-qr" {
             if defer_qr {
                 return None;
@@ -89,6 +98,7 @@ fn options(mut args: impl Iterator<Item = OsString>) -> Option<Options> {
             "--socket" if socket.is_none() => {
                 if value.is_empty()
                     || value == "--defer-qr"
+                    || value == "--share-answer"
                     || value.len() > 64
                     || value == "."
                     || value == ".."
@@ -103,7 +113,7 @@ fn options(mut args: impl Iterator<Item = OsString>) -> Option<Options> {
             _ => return None,
         }
     }
-    if defer_qr && origin.is_none() {
+    if (defer_qr && origin.is_none()) || (share_answer && codex.is_none()) {
         return None;
     }
     Some(Options {
@@ -112,6 +122,7 @@ fn options(mut args: impl Iterator<Item = OsString>) -> Option<Options> {
         socket: socket.unwrap_or_else(|| "agm".into()),
         origin,
         defer_qr,
+        share_answer,
         codex,
     })
 }
@@ -347,6 +358,9 @@ async fn serve(opts: Options) -> io::Result<()> {
     if opts.codex.is_some() {
         eprintln!("instruction.submit permite enviar texto y approval.resolve decidir sobre comandos de Codex.");
     }
+    if opts.share_answer {
+        eprintln!("El teléfono autorizado para enviar instrucciones podrá leer la última respuesta final de Codex. Puede contener información privada.");
+    }
     eprintln!("Usa approve ID para aprobar, revoke para revocar y quit para salir.");
     let addr = listener.local_addr()?;
     let controls = opts.codex.is_some();
@@ -363,6 +377,7 @@ async fn serve(opts: Options) -> io::Result<()> {
             project,
             submit: true,
             decide: true,
+            share_answer: opts.share_answer,
             cancel: None,
         })
     } else {
@@ -492,6 +507,27 @@ mod tests {
             Some(exe)
         );
         assert!(!defaults.defer_qr);
+        assert!(!defaults.share_answer);
+        assert!(parse(&["--project", root, "--share-answer"]).is_none());
+        assert!(
+            !parse(&["--project", root, "--codex", exe])
+                .unwrap()
+                .share_answer
+        );
+        assert!(
+            parse(&["--project", root, "--codex", exe, "--share-answer"])
+                .unwrap()
+                .share_answer
+        );
+        assert!(parse(&[
+            "--project",
+            root,
+            "--codex",
+            exe,
+            "--share-answer",
+            "--share-answer"
+        ])
+        .is_none());
         let origin = "https://pc.red.ts.net";
         assert!(parse(&["--project", root, "--origin", origin])
             .unwrap()

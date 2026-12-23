@@ -85,13 +85,16 @@ class Operator(Client):
 
 
 @contextmanager
-def server(binary, contract, root, scopes, prior=None):
+def server(binary, contract, root, scopes, prior=None, *, share_answer=False):
     project = root / "proyecto"
     project.mkdir(exist_ok=True)
     fake = root / "codex"
     shutil.copyfile(Path(__file__).parent / "fixtures/codex_194.py", fake)
     fake.chmod(0o700)
-    with subprocess.Popen([binary, "--project", project, "--codex", fake], env={**os.environ, "HOME": str(root)},
+    cmd = [binary, "--project", project, "--codex", fake]
+    if share_answer:
+        cmd.append("--share-answer")
+    with subprocess.Popen(cmd, env={**os.environ, "HOME": str(root)},
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
         try:
             op = Operator(contract, process)
@@ -103,10 +106,54 @@ def server(binary, contract, root, scopes, prior=None):
             process.stdin.flush()
             require(process.wait(timeout=5) == 0, "Fallo al cerrar el servicio")
             errors = process.stderr.read()
-            require(b"PRIVADO" not in errors and op.token.encode() not in errors, "Datos en stderr")
+            require(b"PRIVADO" not in errors and b"Resultado privado" not in errors
+                    and op.token.encode() not in errors, "Datos en stderr")
         finally:
             if process.poll() is None:
                 process.kill()
+
+
+def answer_matches(page, target):
+    return (page["target"] == target and all(
+        item["turn_id"] == target["turn_id"] and item["generation"] == target["generation"]
+        for item in page["items"]))
+
+
+def check_answer(op, enabled):
+    caps = op.call("GET", "/v1/capabilities", [200], "CapabilitiesResponse")
+    snapshot = op.call("GET", SNAP, [200], "SnapshotResponse")
+    session, = snapshot["sessions"]
+    for level in (caps, caps["providers"][0], snapshot["projects"][0], session):
+        flag = level["capabilities"].get("history.page", {}).get("supported", False)
+        require(flag is enabled, "Capacidad de lectura de respuesta incorrecta")
+    path = f"/v1/sessions/{session['session_id']}/history?limit=1"
+    if not enabled:
+        op.call("GET", path, [403])
+        return
+    require(not op.call("GET", path, [200], "CodexAnswerPage")["items"], "Texto antes de enviar")
+    op.call("GET", path, [401], bad=True)
+    op.call("GET", path + "&limit=1", [400])
+    op.call("GET", "/v1/sessions/otra/history?limit=1", [409])
+    for case, expected in [("uno", "Resultado privado 1"), ("dos", "Resultado privado 2"),
+                           ("vacio", None), ("largo", "Z" * 65535)]:
+        msg = op.instruction("qa197-" + case)
+        op.send(msg)
+        op.receipt(msg["idempotency_key"], "completed")
+        current, = op.call("GET", SNAP, [200], "SnapshotResponse")["sessions"]
+        target = {k: current[k] for k in op.schemas["Target"]["required"]}
+        page = op.call("GET", path, [200], "CodexAnswerPage")
+        require(current["status"] == "completed" and answer_matches(page, target), "Destino incorrecto")
+        require(page["page"] == {"limit": 1, "next_cursor": None}, "Paginación incorrecta")
+        if expected is None:
+            require(not page["items"], "Se conservó una respuesta anterior")
+            continue
+        item, = page["items"]
+        require(item["text"] == expected and item.get("truncated", False) == (case == "largo"),
+                "Texto incorrecto o recorte UTF-8 inválido")
+        for field, stale in [("turn_id", msg["target"]["turn_id"]), ("generation", target["generation"] + 1)]:
+            require(not answer_matches(dict(page, items=[{**item, field: stale}]), target),
+                    "Se admitió un mensaje de otro turno o generación")
+    return path
 
 
 def run(binary, contract, root):
@@ -174,11 +221,18 @@ def run(binary, contract, root):
         retry.call("GET", "/v1/receipts/" + key, [401])
     with server(binary, contract, root, ["read", SEND]) as other:
         other.call("GET", "/v1/receipts/" + key, [404])
+        check_answer(other, False)
     require((root / "events").read_text().splitlines() ==
             ["turn", "accept", "turn", "decline", "turn", "cancel", "turn", "accept", "turn"],
             "Se repitió una acción o se envió una decisión incorrecta")
+    with server(binary, contract, root, ["read", SEND], share_answer=True) as reader:
+        path = check_answer(reader, True)
+        reader.command("revoke", "revoked")
+        reader.call("GET", path, [401])
     for path in (root / ".agcia-remote-receipts").glob("*/*"):
-        require(b"PRIVADO" not in path.read_bytes(), "Contenido en el diario")
+        data = path.read_bytes()
+        require(b"PRIVADO" not in data and b"Resultado privado" not in data and b"ZZZZZZZZZZ" not in data,
+                "Contenido en el diario")
 
 
 if __name__ == "__main__":
@@ -188,4 +242,4 @@ if __name__ == "__main__":
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="qa194-") as tmp:
         run(args.binary, json.loads(args.contract.read_bytes()), Path(tmp))
-    print("Correctos los envíos, los recibos, las decisiones de un uso y la revocación en loopback")
+    print("Correctos los envíos, las respuestas finales, los recibos, las decisiones y la revocación en loopback")

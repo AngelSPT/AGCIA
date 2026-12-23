@@ -1038,3 +1038,19 @@ La invitación de un uso se genera en memoria al pedir el QR. El PC muestra las 
 La actividad solo recoge la operación, su resultado y su antigüedad. La revocación o caducidad invalida las credenciales, cierra el servicio temporal y retira el QR. El diario privado de recibos de la historia 194 permite recuperar envíos tras otro emparejamiento.
 
 Las pruebas usan teléfonos y Serve simulados, tráfico de loopback y un doble de Codex. Cubren selección, conflictos, consentimiento, permisos, QR, caducidad, acciones, revocación y cierre. La consola y el contrato de las historias 191–194 siguen disponibles.
+
+## 27. Historia 197 · Respuesta final de Codex y traspaso a Android (PRD §16)
+
+### 27.1 Consentimiento por vínculo
+
+El panel advierte que la respuesta puede contener información privada. La opción de compartirla requiere habilitar el envío y es independiente de las decisiones sobre comandos. El canal privado transmite `Start.share_answer`, que por defecto vale `false`. En la consola de pruebas, `--share-answer` requiere `--codex`. Solo si el operador acepta compartir y el vínculo permite `read` e `instruction.submit` en el hilo dedicado activo se anuncia `history.page` en el servicio, el proveedor Codex 0.180.0, el proyecto y la sesión.
+
+### 27.2 Captura y lectura
+
+El adaptador acepta únicamente `item/completed` de tipo `agentMessage` con fase `final_answer` del hilo y turno en curso. Descarta deltas, razonamiento, herramientas y comandos. Conserva en memoria un solo mensaje asociado a su turno y generación, recortado en un límite UTF-8 de hasta 65 536 bytes y marcado con `truncated` si procede. Solo lo publica tras `turn/completed` con estado `completed`. Un envío nuevo, un fallo, la revocación, el vencimiento o el cierre descartan el contenido. Los recibos, la actividad y los registros quedan libres de texto de respuesta.
+
+El servidor valida token, permiso, sesión y firma de la ruta con la consulta exacta de `GET /v1/sessions/{session_id}/history?limit=1`. Responde con identificador de correlación y `Cache-Control: no-store`. La página `CodexAnswerPage` incluye el destino completo de la instantánea, límite 1 y cursor siguiente nulo. Devuelve un único `assistant_message` cuando coinciden el destino, `turn_id` y `generation`. Una lectura autorizada sin resultado verificable devuelve `items=[]`.
+
+### 27.3 Verificación y coordinación
+
+Probar en loopback con Codex simulado dos turnos distintos, permisos desactivados, recorte multibyte, consulta alterada, destino ajeno, caducidad y revocación. Comparar los valores del turno y la generación del mensaje con los del destino además de validar el esquema. [El encargo para Android](../AGCIA-REMOTE-ANDROID.md) detalla la verificación de S4e, la continuidad de S4f y el trabajo posterior de reconexión. Se mantiene el vínculo temporal de la historia 196.

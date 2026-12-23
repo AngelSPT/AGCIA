@@ -1,32 +1,11 @@
 //! Presentación de los eventos del canal privado. La autorización sigue a cargo del auxiliar.
+use agm_core::remote::Limits;
 use agm_proto::remote::{Activity, Event};
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const ACTIVITY_LIMIT: usize = 6;
-
-#[derive(Clone, Copy, Default)]
-pub(super) struct Limits {
-    pub submit: bool,
-    pub decide: bool,
-}
-
-impl Limits {
-    fn permits(self, request: &str) -> bool {
-        let mut read = false;
-        let mut seen = Self::default();
-        for permission in request.split(',') {
-            match permission {
-                "read" if !read => read = true,
-                "instruction.submit" if self.submit && !seen.submit => seen.submit = true,
-                "approval.resolve" if self.decide && !seen.decide => seen.decide = true,
-                _ => return false,
-            }
-        }
-        read
-    }
-}
 
 pub(super) struct Invitation {
     pub project_id: String,
@@ -132,6 +111,41 @@ impl Default for Access {
 }
 
 impl Access {
+    pub fn toggle_submit(&mut self) {
+        self.limits.submit = !self.limits.submit;
+        if !self.limits.submit {
+            self.limits.share_answer = false;
+        }
+    }
+
+    pub fn toggle_share_answer(&mut self) {
+        self.limits.share_answer = self.limits.submit && !self.limits.share_answer;
+    }
+
+    fn permits(&self, request: &str) -> bool {
+        let mut read = false;
+        let mut seen = Limits::default();
+        for permission in request.split(',') {
+            match permission {
+                "read" if !read => read = true,
+                "instruction.submit" if self.limits.submit && !seen.submit => seen.submit = true,
+                "approval.resolve" if self.limits.decide && !seen.decide => seen.decide = true,
+                _ => return false,
+            }
+        }
+        read
+    }
+
+    /// La lectura del resultado es una opción local. El móvil puede pedir menos permisos.
+    pub fn shares_answer(&self) -> bool {
+        self.limits.share_answer
+            && self.request.as_ref().is_some_and(|req| {
+                req.permissions
+                    .split(',')
+                    .any(|p| p == "instruction.submit")
+            })
+    }
+
     pub fn end(&mut self, end: End) {
         self.phase = Phase::End(end);
         self.clear_identity();
@@ -199,7 +213,7 @@ impl Access {
             } if matches!(self.phase, Phase::Scan(_))
                 && !id.is_empty()
                 && !device.is_empty()
-                && self.limits.permits(&permissions)
+                && self.permits(&permissions)
                 && (1..=60).contains(&seconds) =>
             {
                 self.request = Some(Request {
@@ -335,12 +349,54 @@ mod tests {
             (true, true, "approval.resolve", false),
         ] {
             let mut access = inviting(now);
-            access.limits = Limits { submit, decide };
+            access.limits = Limits {
+                submit,
+                decide,
+                ..Limits::default()
+            };
             assert_eq!(access.apply(request(permissions), now), expected);
             if !expected {
                 assert!(matches!(access.phase, Phase::End(End::Failed(_))));
                 assert!(access.invite.is_none() && access.request.is_none());
             }
+        }
+    }
+
+    #[test]
+    fn retirar_el_envio_borra_el_consentimiento_de_respuesta() {
+        let mut access = Access::default();
+        access.toggle_share_answer();
+        assert!(!access.limits.share_answer);
+        access.toggle_submit();
+        assert!(!access.limits.share_answer);
+        access.toggle_share_answer();
+        assert!(access.limits.share_answer);
+        assert!(!access.limits.decide);
+        access.toggle_submit();
+        access.toggle_submit();
+        assert!(!access.limits.share_answer);
+    }
+
+    #[test]
+    fn comparte_solo_si_el_vinculo_solicita_envio_y_el_pc_lo_autoriza() {
+        let now = Instant::now();
+        for (consent, permissions, expected) in [
+            (false, "read,instruction.submit", false),
+            (true, "read", false),
+            (true, "read,approval.resolve", false),
+            (true, "instruction.submit,read", true),
+        ] {
+            let mut access = inviting(now);
+            access.limits = Limits {
+                submit: true,
+                decide: true,
+                share_answer: consent,
+            };
+            assert!(access.apply(request(permissions), now));
+            assert_eq!(access.shares_answer(), expected);
+            assert!(!access.apply(Event::Expired, now));
+            assert!(!access.shares_answer());
+            assert!(!access.limits.share_answer);
         }
     }
 

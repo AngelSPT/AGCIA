@@ -18,7 +18,7 @@ from PIL import Image
 import zxingcpp
 
 from check_remote_contract import AUTH, MOBILE, ROOT, SNAP, digest, enc, require
-from check_remote_actions import Operator, SEND, DECIDE
+from check_remote_actions import Operator, SEND, DECIDE, check_answer
 
 ORIGIN = "https://pc-prueba.red-prueba.ts.net"
 HOST = "pc-prueba.red-prueba.ts.net"
@@ -214,7 +214,7 @@ def run(binary, decide):
             stream = JsonLines(process)
             try:
                 stream.send({"project": str(project), "origin": ORIGIN, "ips": [CLIENT_IP],
-                             "submit": True, "decide": decide})
+                             "submit": True, "decide": decide, "share_answer": not decide})
                 ready = stream.event("ready")
                 port = ready.get("port")
                 require(type(port) is int and 0 < port < 65536, "Puerto Ready inválido")
@@ -229,6 +229,7 @@ def run(binary, decide):
                 check_invite(qr, project_id, invitation["seconds"])
                 api = Api(stream, project_id, port, qr)
                 api.link(decide)
+                check_answer(api, not decide)
                 if decide:
                     msg = api.instruction("PRIVADO")
                     api.send(msg, discard=True)
@@ -245,7 +246,7 @@ def run(binary, decide):
                 stream.event("revoked")
                 require(process.wait(timeout=5) == 0, "El helper no terminó tras revocación")
                 errors = process.stderr.read()
-                for secret in (b"PRIVADO", api.secret.encode(), api.token.encode(),
+                for secret in (b"PRIVADO", b"Resultado privado", api.secret.encode(), api.token.encode(),
                                json.dumps(invitation, separators=(",", ":")).encode()):
                     require(secret not in errors, "stderr filtró datos sensibles")
             finally:

@@ -1,6 +1,6 @@
 # Estado del proyecto — gestor-multiproyecto
 
-**Feature activa:** v1.16 — AGCIA Remote en la interfaz de Desktop (196)
+**Feature activa:** v1.16 — Respuesta final de Codex y traspaso a Android (197)
 **Fase:** completado
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
@@ -209,10 +209,12 @@
 | 194 | [Acciones de Codex en Desktop](docs/stories/194-acciones-codex.md) | completada | FR-136 a FR-138 y NFR-15. [QA aprobada](docs/qa/194.md). Emparejamiento, recibos, denegación, aprobación de un uso y revocación comprobados desde Android con Codex 0.180.0. |
 | 195 | [Árbol completo y recarga](docs/stories/195-arbol-completo.md) | completada | FR-139, FR-140 y NFR-16. [QA aprobada](docs/qa/195.md). Visibilidad independiente de Git, vigilancia de subcarpetas y recarga manual. |
 | 196 | [Remote en Desktop](docs/stories/196-remote-desktop.md) | completada | FR-141, FR-142 y NFR-17. [QA aprobada](docs/qa/196.md). Panel de emparejamiento, permisos y revocación para el proyecto WSL activo. |
+| 197 | [Respuesta de Codex para Android](docs/stories/197-respuesta-codex.md) | completada | FR-143, FR-144 y NFR-18. [QA aprobada](docs/qa/197.md). Lectura opcional del último resultado y [encargo al agente Android](AGCIA-REMOTE-ANDROID.md). |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
 ## Supuestos tomados por las personas
+- S368 (PM, [PRD §16](docs/prd.md)). La historia 197 comparte solo la respuesta final de Codex con consentimiento por vínculo y entrega en la raíz las instrucciones para continuar Android. Se conserva el vínculo temporal y se aplaza la reconexión persistente hasta acordar su diseño en ambos proyectos.
 - S367 (PM, [PRD §15](docs/prd.md)). La historia 196 integra el piloto Android existente sin modificarlo ni ejecutarlo. Se prueba con procesos sintéticos y tráfico local, sin activar acceso real.
 - S366 (PM, [PRD §14](docs/prd.md)). Por petición del usuario, el árbol de todos los proyectos incluye siempre las entradas ignoradas por Git, incluso con `hide_ignored = true` previo. Se conservan los filtros propios de AGCIA. La búsqueda y Git mantienen su comportamiento.
 - S365 (PM, [PRD §13](docs/prd.md)). La historia 194 prepara acciones en Desktop para una sesión dedicada de Codex por stdio. La APK piloto conserva solo lectura. Validación local con un doble del proveedor y datos sintéticos, sin acceso real.
@@ -352,6 +354,12 @@ olders.json`; tope de recientes 10.
 - Notas de consumo de cuota: —
 
 ## Última sesión
+
+- Fecha: 2026-12-23
+- Resumen — La [historia 197](docs/qa/197.md) incorpora el consentimiento para compartir la última respuesta de Codex y la lectura firmada vinculada al turno y la generación. Se verificó en laboratorio con Codex simulado y el ayudante GNU empaquetado. La compilación de Windows pasó la comprobación de Cargo. Android ya registró S4e como aprobada. Se entregó el [encargo para continuar el piloto](AGCIA-REMOTE-ANDROID.md).
+- Siguiente paso — Coordinar con Android S4f y el ensayo de interoperabilidad con Desktop 197. Siguen pendientes instalar Desktop y el ayudante actualizado y comprobar el flujo con un teléfono real. El vínculo de cinco minutos se conserva hasta acordar la reconexión.
+
+### Panel de Remote de la historia 196
 
 - Fecha: 2026-12-23
 - Resumen — La [historia 196](docs/qa/196.md) integra AGCIA Remote en Archivo y en la paleta de comandos. El panel permite elegir un teléfono, generar el QR, autorizar el vínculo temporal, revisar actividad y revocar. Se verificaron el ayudante empaquetado, los contratos y la recuperación de envíos con un cliente firmado y Codex simulado. No se instaló la nueva versión ni se activó el acceso real.

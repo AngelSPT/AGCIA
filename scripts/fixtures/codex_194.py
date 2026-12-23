@@ -51,6 +51,19 @@ def run():
             turn = {"id": f"turn-{number}", "status": "inProgress"}
             emit(id=frame["id"], result={"turn": turn})
             emit(method="turn/started", params={"threadId": thread, "turn": turn})
+            if text["text"].startswith("qa197-"):
+                dest = {"threadId": thread, "turnId": turn["id"]}
+                emit(method="item/agentMessage/delta", params={**dest, "delta": "PARCIAL"})
+                item = {"id": f"msg-{number}", "type": "agentMessage", "phase": "final_answer"}
+                emit(method="item/completed", params={**dest, "item": dict(item, phase="commentary", text="INTERMEDIO")})
+                if text["text"] != "qa197-vacio":
+                    answer = "Z" * 65535 + "ñ" if text["text"] == "qa197-largo" else f"Resultado privado {number}"
+                    emit(method="item/completed", params={**dest, "item": dict(item, text=answer)})
+                for wrong in ({"threadId": "otro"}, {"turnId": f"turn-{number - 1}"}):
+                    emit(method="item/completed", params={**dest, **wrong, "item": dict(item, text="AJENO")})
+                turn["status"] = "completed"
+                emit(method="turn/completed", params={"threadId": thread, "turn": turn})
+                continue
             # Codex 0.180.0 puede ofrecer cancel como única forma de denegar.
             amendment = ["echo", "PRIVADO"]
             choices = ["accept", {"acceptWithExecpolicyAmendment": {"execpolicy_amendment": amendment}}, "cancel"]

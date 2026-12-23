@@ -181,6 +181,9 @@ impl WorkspaceView {
                 if limits.submit {
                     detail.push_str(" · Envío de instrucciones");
                 }
+                if limits.share_answer && panel.access.request.is_none() {
+                    detail.push_str(" · Respuesta final de Codex si se solicita envío");
+                }
                 if limits.decide {
                     detail.push_str(" · Decisiones de Codex");
                 }
@@ -334,6 +337,19 @@ impl WorkspaceView {
             )
             .child(
                 button(
+                    "remote-share-answer",
+                    check(limits.share_answer, "Compartir respuesta final de Codex"),
+                    Action::ToggleShareAnswer,
+                    limits.submit,
+                )
+                .self_start(),
+            )
+            .child(note(
+                "Requiere envío. El teléfono podrá leer la última respuesta del hilo temporal. Puede incluir información privada.",
+                t,
+            ))
+            .child(
+                button(
                     "remote-decide",
                     check(limits.decide, "Decisiones de Codex"),
                     Action::ToggleDecide,
@@ -481,7 +497,15 @@ fn request(panel: &Panel, t: &Theme) -> Div {
                 &request.device,
                 t,
             ))
-            .child(value("Permisos exactos", &request.permissions, t));
+            .child(value("Permisos exactos", &request.permissions, t))
+            .child(note(
+                if panel.access.shares_answer() {
+                    "Este vínculo permite leer la respuesta final de Codex. Puede incluir información privada."
+                } else {
+                    "La respuesta final de Codex no se comparte con este vínculo."
+                },
+                t,
+            ));
     }
     details
 }

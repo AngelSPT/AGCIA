@@ -123,21 +123,30 @@ Con el binario real, enviar instrucciones puede consumir cuota y transmitir dato
 ### Integración del cliente
 
 1. Solicita `read` y solo los permisos adicionales necesarios. El operador del PC debe verificar el proyecto, las huellas, el identificador y todos los permisos de `permission=` antes de escribir `approve ID`. Repite la misma lista en el mismo orden al confirmar. Comprueba las capacidades del proveedor y la sesión antes de mostrar controles.
-2. Usa token y firma en las cuatro rutas de la tabla. Firma la ruta con la consulta exacta si la hay. En cada POST usa un UUID como `Idempotency-Key` y como `idempotency_key` del cuerpo. Envía `confirmed_at` en UTC RFC 3339 tras la confirmación del usuario, con un margen de 60 segundos. Actualiza la instantánea para obtener el destino completo antes de actuar.
+2. Usa token y firma en todas las rutas de la tabla. Firma la ruta con la consulta exacta si la hay. En cada POST usa un UUID como `Idempotency-Key` y como `idempotency_key` del cuerpo. Envía `confirmed_at` en UTC RFC 3339 tras la confirmación del usuario, con un margen de 60 segundos. Actualiza la instantánea para obtener el destino completo antes de actuar.
 3. Para una decisión, muestra el comando íntegro, directorio, motivo, alcance, destino y vencimiento. Exige autenticación del usuario para enviar o decidir. Distingue el `request_id` que identifica la solicitud de Codex en el cuerpo de la decisión del identificador HTTP nuevo de cada intento.
 
 | Ruta | Permiso | Resultado |
 | --- | --- | --- |
 | `POST /v1/sessions/{session_id}/instructions` | `instruction.submit` | Texto de hasta 8192 bytes UTF-8 y `target` de la instantánea. Un solo turno activo. HTTP 202 devuelve un recibo. |
 | `GET /v1/receipts/{receipt_id}` | `instruction.submit` | El ID es la clave de idempotencia original. `delivered` indica que Codex aceptó el turno. `completed` requiere su evento de finalización. |
+| `GET /v1/sessions/{session_id}/history?limit=1` | `read`, envío y consentimiento local para compartir | Solo la respuesta final del último turno completado del hilo actual. |
 | `GET /v1/approvals?limit=50` | `approval.resolve` | Solicitudes verificables pendientes del turno actual. Usa el `next_cursor` recibido como `cursor` para la página siguiente. |
 | `POST /v1/approvals/{approval_id}/resolve` | `approval.resolve` | Envía el destino, proveedor, versión e identificadores recibidos, `expected_content_hash` y `approve_once` o `deny`. Solo vale para la solicitud mostrada. |
 
 En Android, pulsa **Actualizar sesión de Codex** y **Ver solicitudes pendientes**. Comprueba el comando, el directorio y el alcance antes de decidir. **Aprobar una vez** permite una sola ejecución. **Denegar** permite que Codex continúe cuando ofrece esa opción. Si el alcance avisa que denegar interrumpe el turno, espera a que **Consultar recibo** muestre **Rechazada** y vuelve a actualizar la sesión. Puedes enviar otra instrucción. El piloto no concede permisos para toda la sesión.
 
-Si la respuesta se pierde, consulta el recibo. Ante `uncertain` o un 404, comprueba el resultado en el PC antes de iniciar otra acción. Conserva los mismos bytes y clave para cualquier reintento. Si la solicitud cambió, venció o se resolvió, actualiza el panel. Cuando el comando no se pueda verificar, cancela la prueba y revísalo localmente. Este auxiliar carece de interfaz para tomar el control del hilo desde el PC.
+Si se pierde el acuse de envío, consulta el recibo. Ante `uncertain` o un 404, comprueba el resultado en el PC antes de iniciar otra acción. Conserva los mismos bytes y clave para cualquier reintento. Si la solicitud cambió, venció o se resolvió, actualiza el panel. Cuando el comando no se pueda verificar, cancela la prueba y revísalo localmente. Este auxiliar carece de interfaz para tomar el control del hilo desde el PC.
 
 Los recibos de instrucciones se guardan en `~/.agcia-remote-receipts/` con permisos privados, separados por proyecto y clave pública del dispositivo. Contienen metadatos y huellas. Se limpian al reabrir ese ámbito después de 24 horas desde la última actualización. Para consultarlos tras reiniciar hace falta volver a vincular la misma clave con el mismo proyecto y permiso. Si se borró la clave del teléfono, una nueva no podrá consultarlos. Los acuses de decisiones solo se conservan durante el vínculo.
+
+### Respuesta final opcional de Codex
+
+En el panel, activa **Envío de instrucciones** y **Compartir respuesta final de Codex** antes de crear el vínculo. Para un ensayo por consola, añade `--share-answer` a la invocación con `--codex`. Las decisiones de comandos se autorizan por separado. Si la APK solicita solo lectura, se mantiene el perfil de metadatos.
+
+El cliente debe comprobar `history.page` en servicio, proveedor, proyecto y sesión. Al completar el turno, solicita la ruta exacta con `?limit=1`. Valida el destino completo de `CodexAnswerPage` frente a la instantánea y coteja también `turn_id` y `generation` del mensaje. Si Codex no identifica una respuesta final, la página llega vacía. El texto puede contener datos privados. Está limitado a 65 536 bytes UTF-8 con indicador `truncated`. Se descarta al enviar otra instrucción, revocar o cerrar el vínculo. Los recibos siguen sin incluir texto.
+
+El [encargo al agente de Android](../AGCIA-REMOTE-ANDROID.md) contiene la matriz de interoperabilidad y los pasos para continuar el piloto.
 
 ## Límites de la prueba
 

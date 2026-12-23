@@ -375,6 +375,7 @@ mod windows_tests {
             ips: vec!["100.77.77.77".parse().unwrap()],
             submit: false,
             decide: false,
+            share_answer: false,
         };
         let mut children = Children::open(cmd, &start).unwrap();
         let Event::Ready { port } = children

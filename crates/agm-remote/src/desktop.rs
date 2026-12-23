@@ -217,6 +217,7 @@ fn configuration(start: Start, cancel: Cancel) -> io::Result<(Origin, Vec<IpAddr
     let origin = Origin::parse(start.origin).ok_or_else(invalid)?;
     let project = Path::new(&start.project);
     if !project.is_absolute()
+        || (start.share_answer && !start.submit)
         || !project.is_dir()
         || !matches!(start.ips.len(), 1 | 2)
         || !start.ips.iter().all(tailscale_ip)
@@ -244,6 +245,7 @@ fn configuration(start: Start, cancel: Cancel) -> io::Result<(Origin, Vec<IpAddr
                 .map_err(|_| invalid())?,
             submit: start.submit,
             decide: start.decide,
+            share_answer: start.share_answer,
             cancel: Some(cancel),
         })
     } else {
@@ -517,6 +519,7 @@ mod tests {
             ips: ips.iter().map(|ip| ip.parse().unwrap()).collect(),
             submit: false,
             decide: false,
+            share_answer: false,
         };
         let project = env!("CARGO_MANIFEST_DIR");
         let origin = "https://pc.red.ts.net";

@@ -4,6 +4,7 @@ mod approvals;
 use crate::{
     codex::{Cancel, Codex, VERSION},
     journal::Journal,
+    protocol::CodexProfile,
 };
 use approvals::Approvals;
 pub(crate) use approvals::Decision;
@@ -71,6 +72,8 @@ pub struct Actions {
     journal: Journal,
     send: bool,
     decide: bool,
+    share_answer: bool,
+    answer: Option<Value>,
     target: Value,
     active_key: Option<String>,
     status: &'static str,
@@ -86,19 +89,24 @@ impl Actions {
         project_id: &str,
         public_key: &[u8],
         permissions: &[String],
-        cancel: Option<Cancel>,
+        profile: &CodexProfile,
     ) -> Result<Self, u16> {
-        if cancel.as_ref().is_some_and(Cancel::stopped) {
+        if profile.cancel.as_ref().is_some_and(Cancel::stopped) {
             return Err(503);
         }
+        let send = permissions.iter().any(|p| p == "instruction.submit");
+        let share_answer = profile.share_answer && send && permissions.iter().any(|p| p == "read");
         let journal = Journal::open(project, public_key)?;
-        let provider = Codex::start(binary, project, cancel).map_err(|_| 503u16)?;
+        let provider = Codex::start(binary, project, profile.cancel.clone(), share_answer)
+            .map_err(|_| 503u16)?;
         let session = hash(format!("{pc_id}:{}", provider.thread()).as_bytes());
         Ok(Self {
             provider: Some(provider),
             project: project.to_owned(),
             journal,
-            send: permissions.iter().any(|p| p == "instruction.submit"),
+            send,
+            share_answer,
+            answer: None,
             decide: permissions.iter().any(|p| p == "approval.resolve"),
             target: json!({"pc_id":pc_id,"project_id":project_id,"provider":"codex","session_id":session,"generation":0,"turn_id":"initial"}),
             active_key: None,
@@ -118,6 +126,9 @@ impl Actions {
         if self.decide {
             flags["approval.list"] = json!({"supported":live});
             flags["approval.resolve"] = json!({"supported":live && !self.approvals.review_on_pc()});
+        }
+        if self.share_answer && live {
+            flags["history.page"] = json!({"supported": true});
         }
         flags
     }
@@ -155,6 +166,7 @@ impl Actions {
 
     fn disconnect(&mut self) {
         self.provider = None;
+        self.answer = None;
         self.approvals = Approvals::default();
         self.status = "disconnected";
     }
@@ -181,6 +193,21 @@ impl Actions {
                 continue;
             }
             match event["method"].as_str() {
+                Some("item/completed") if p["item"]["type"] == "agentMessage" => {
+                    // El adaptador ya descartó las fases intermedias. Conservar
+                    // la generación de esta sesión al recibir el resultado.
+                    if self.share_answer
+                        && self.active_key.is_some()
+                        && p["turnId"] == self.target["turn_id"]
+                    {
+                        self.answer = Some(json!({
+                            "item_id":p["item"]["id"], "kind":"assistant_message",
+                            "turn_id":p["turnId"], "generation":self.target["generation"],
+                            "occurred_at":at(OffsetDateTime::now_utc()),
+                            "text":p["item"]["text"], "truncated":p["item"]["truncated"]
+                        }));
+                    }
+                }
                 Some("turn/started")
                     if self.active_key.is_none() || p["turn"]["id"] != self.target["turn_id"] =>
                 {
@@ -192,6 +219,9 @@ impl Actions {
                     };
                     self.approvals.clear();
                     let success = p["turn"]["status"] == "completed";
+                    if !success {
+                        self.answer = None;
+                    }
                     let cancelled = self.cancelled_turn.as_deref()
                         == self.target["turn_id"].as_str()
                         && p["turn"]["status"] == "interrupted";
@@ -256,6 +286,7 @@ impl Actions {
         if !live() {
             return Err((401, "unauthorized"));
         }
+        self.answer = None;
         match provider.submit(&instruction.text) {
             Ok(turn) if !turn.is_empty() && turn.len() <= 200 && self.target["turn_id"] != turn => {
                 self.target["turn_id"] = json!(turn);
@@ -276,6 +307,29 @@ impl Actions {
         self.refresh();
         let path = req.uri().path();
         match (req.method(), path) {
+            (&Method::GET, _) if path.starts_with("/v1/sessions/") => {
+                let session = path
+                    .strip_prefix("/v1/sessions/")
+                    .and_then(|tail| tail.strip_suffix("/history"))
+                    .ok_or(INVALID)?;
+                if req.uri().query() != Some("limit=1") {
+                    return Err(INVALID);
+                }
+                if !self.share_answer {
+                    return Err(FORBIDDEN);
+                }
+                if self.target["session_id"] != session {
+                    return Err(STALE);
+                }
+                self.provider.as_ref().ok_or(UNAVAILABLE)?;
+                if !live() {
+                    return Err((401, "unauthorized"));
+                }
+                Ok((
+                    200,
+                    answer_page(&self.target, self.status, self.answer.as_ref()),
+                ))
+            }
             (&Method::GET, "/v1/approvals") => {
                 if !self.decide {
                     return Err(FORBIDDEN);
@@ -335,9 +389,45 @@ impl Actions {
     }
 }
 
+fn answer_page(target: &Value, status: &str, answer: Option<&Value>) -> Value {
+    let item = answer.filter(|msg| {
+        status == "completed"
+            && msg["turn_id"] == target["turn_id"]
+            && msg["generation"] == target["generation"]
+    });
+    json!({"target":target,"items":item.as_slice(),"page":{"limit":1,"next_cursor":null}})
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_completed_answer_for_exact_generation_and_turn() {
+        let target = json!({"turn_id":"two", "generation":2});
+        let item = json!({"turn_id":"two", "generation":2, "text":"respuesta"});
+        let page = answer_page(&target, "completed", Some(&item));
+        assert_eq!(page["items"], json!([item]));
+        assert_eq!(page["target"], target);
+        assert_eq!(page["page"], json!({"limit":1,"next_cursor":null}));
+        for status in ["working", "awaiting_input", "error", "disconnected"] {
+            assert_eq!(
+                answer_page(&target, status, Some(&item))["items"],
+                json!([])
+            );
+        }
+        for other in [
+            json!({"turn_id":"one", "generation":2}),
+            json!({"turn_id":"two", "generation":1}),
+        ] {
+            assert_eq!(
+                answer_page(&other, "completed", Some(&item))["items"],
+                json!([])
+            );
+        }
+        assert_eq!(answer_page(&target, "completed", None)["items"], json!([]));
+    }
+
     #[test]
     fn instruction_limit_in_bytes_and_scope() {
         let mut v = json!({"idempotency_key":"key","target":{"session_id":"s"},"text":"ñ".repeat(4096),"confirmed_at":"when"});

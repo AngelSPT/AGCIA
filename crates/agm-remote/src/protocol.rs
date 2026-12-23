@@ -25,12 +25,14 @@ const AUTH: &str = "authorization";
 const IDEM: &str = "idempotency-key";
 const SUBMIT: &str = "instruction.submit";
 const RESOLVE: &str = "approval.resolve";
+const READ: &str = "read";
 
 pub struct CodexProfile {
     pub binary: String,
     pub project: String,
     pub submit: bool,
     pub decide: bool,
+    pub share_answer: bool,
     pub cancel: Option<Cancel>,
 }
 
@@ -254,6 +256,14 @@ fn route(req: &Input) -> Result<Operation, u16> {
         }
         (&Method::GET, "/v1/capabilities") => Ok(Operation::Capabilities),
         (&Method::GET, "/v1/snapshot") => Ok(Operation::Snapshot),
+        (&Method::GET, _)
+            if path
+                .strip_prefix("/v1/sessions/")
+                .and_then(|s| s.strip_suffix("/history"))
+                .is_some_and(segment) =>
+        {
+            Ok(Operation::Action(READ))
+        }
         (&Method::GET, "/v1/approvals") => Ok(Operation::Action(RESOLVE)),
         (&Method::GET, _) if path.strip_prefix("/v1/receipts/").is_some_and(safe_key) => {
             Ok(Operation::Action(SUBMIT))
@@ -284,7 +294,9 @@ pub fn activity(req: &Input, status: StatusCode) -> Option<Activity> {
         return Some(Activity::Rejected);
     }
     match route(req).ok()? {
-        Operation::Capabilities | Operation::Snapshot => Some(Activity::Read),
+        Operation::Capabilities | Operation::Snapshot | Operation::Action(READ) => {
+            Some(Activity::Read)
+        }
         Operation::Action(SUBMIT) if req.method() == Method::GET => Some(Activity::Receipt),
         Operation::Action(SUBMIT) => Some(Activity::Instruction),
         Operation::Action(RESOLVE) if req.method() == Method::GET => Some(Activity::Approvals),
@@ -493,12 +505,12 @@ impl Protocol {
         }
         let headers = req.headers();
         let uri = req.uri();
-        if uri.scheme().is_some()
-            || uri.authority().is_some()
-            || uri
-                .query()
-                .is_some_and(|q| uri.path() != "/v1/approvals" || !valid_page(q))
-        {
+        let valid_query = match (op, uri.query()) {
+            (Operation::Action(READ), query) => query == Some("limit=1"),
+            (_, None) => true,
+            (_, Some(query)) => uri.path() == "/v1/approvals" && valid_page(query),
+        };
+        if uri.scheme().is_some() || uri.authority().is_some() || !valid_query {
             return Err(400);
         }
         // Firmar también el cursor y el límite con los bytes recibidos.
@@ -711,7 +723,7 @@ impl Protocol {
                 &self.project_id,
                 &p.public_key,
                 &p.permissions,
-                profile.cancel.clone(),
+                profile,
             )?;
             if p.until.expired() {
                 return Err(410);
@@ -960,6 +972,7 @@ mod tests {
             project: "/tmp".into(),
             submit: true,
             decide: true,
+            share_answer: true,
             cancel: None,
         }));
         let c = Client::new();
@@ -978,6 +991,7 @@ mod tests {
             "/v1/approvals?cursor=&limit=50",
             "/v1/approvals?limit=1&cursor=abcdef",
             "/v1/receipts/1234567890123456",
+            "/v1/sessions/x/history?limit=1",
         ] {
             check(&mut p, &get(path), 403);
         }
@@ -987,6 +1001,22 @@ mod tests {
             check(&mut p, &post("123456789012345/"), 400);
             check(&mut p, &post("1234567890123456"), 403);
         }
+        for suffix in [
+            "",
+            "?limit=01",
+            "?limit=2",
+            "?limit=1&before=",
+            "?limit=1&limit=1",
+        ] {
+            check(
+                &mut p,
+                &get(&format!("/v1/sessions/x/history{suffix}")),
+                400,
+            );
+        }
+        let mut changed = get("/v1/sessions/x/history?limit=2");
+        *changed.uri_mut() = "/v1/sessions/x/history?limit=1".parse().unwrap();
+        check(&mut p, &changed, 401);
         for bad in [
             "",
             "limit=0",
@@ -1007,6 +1037,7 @@ mod tests {
             project: "/tmp".into(),
             submit: true,
             decide: true,
+            share_answer: false,
             cancel: None,
         }));
         let c = Client::new();
@@ -1056,6 +1087,7 @@ mod tests {
                 project: "/tmp".into(),
                 submit: allowed == SUBMIT,
                 decide: allowed == RESOLVE,
+                share_answer: false,
                 cancel: None,
             }));
             let mut body = c.body(&p);

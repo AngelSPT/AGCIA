@@ -20,6 +20,7 @@ pub(crate) const VERSION: &str = "0.180.0";
 const TIMEOUT: Duration = Duration::from_secs(2);
 const MAX_LINE: usize = 1024 * 1024;
 const MAX_EVENTS: usize = 64;
+const MAX_ANSWER_BYTES: usize = 65_536;
 const COMMAND: &str = "item/commandExecution/requestApproval";
 const RESOLVED: &str = "serverRequest/resolved";
 
@@ -123,7 +124,7 @@ fn read_frame(input: &mut impl BufRead) -> Result<Value, ()> {
 
 // Los deltas pueden contener el texto íntegro del turno. No retenerlos, ni
 // acumular el historial de salida de una herramienta en la cola de control.
-fn control(frame: Value) -> Result<Option<Value>, ()> {
+fn control(frame: Value, share_answer: bool) -> Result<Option<Value>, ()> {
     let Some(name) = frame.get("method") else {
         return frame.get("id").is_some().then_some(Some(frame)).ok_or(());
     };
@@ -147,11 +148,50 @@ fn control(frame: Value) -> Result<Option<Value>, ()> {
             "threadId":p["threadId"],"turnId":p["turnId"],
             "item":{"id":p["item"]["id"],"type":"commandExecution"}
         }),
+        "item/completed" if share_answer => {
+            let Some(answer) = final_answer(p) else {
+                return Ok(None);
+            };
+            answer
+        }
         COMMAND => return Err(()),
         _ => return Ok(None),
     };
     opaque(&params["threadId"])?;
     Ok(Some(json!({"method":method,"params":params})))
+}
+
+// Filtrar antes de encolar. El mensaje del proveedor puede incluir también
+// citas, información de moderación y otros datos ajenos al texto autorizado.
+fn final_answer(p: &Value) -> Option<Value> {
+    let item = &p["item"];
+    if item["type"] != "agentMessage" || item["phase"] != "final_answer" {
+        return None;
+    }
+    let turn = opaque(&p["turnId"]).ok()?;
+    let id = opaque(&item["id"]).ok()?;
+    if !id
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+    {
+        return None;
+    }
+    let text = item["text"].as_str()?;
+    let mut end = text.len().min(MAX_ANSWER_BYTES);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    let visible = &text[..end];
+    if visible.trim().is_empty() || visible.chars().any(|c| {
+        (c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+            || matches!(c, '\u{061c}' | '\u{200e}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    }) {
+        return None;
+    }
+    Some(json!({
+        "threadId":p["threadId"],"turnId":turn,
+        "item":{"id":id,"type":"agentMessage","text":visible,"truncated":end < text.len()}
+    }))
 }
 
 pub(crate) struct Codex {
@@ -165,7 +205,12 @@ pub(crate) struct Codex {
 }
 
 impl Codex {
-    pub(crate) fn start(binary: &str, project: &str, cancel: Option<Cancel>) -> Result<Self, ()> {
+    pub(crate) fn start(
+        binary: &str,
+        project: &str,
+        cancel: Option<Cancel>,
+        share_answer: bool,
+    ) -> Result<Self, ()> {
         if !Path::new(binary).is_absolute() || !Path::new(project).is_absolute() {
             return Err(());
         }
@@ -178,7 +223,7 @@ impl Codex {
             .stderr(Stdio::null())
             .spawn()
             .map_err(|_| ())?;
-        let mut rpc = Self::connect(Process(child))?;
+        let mut rpc = Self::connect(Process(child), share_answer)?;
         rpc.cancel = cancel;
         let init = rpc.call(
             "initialize",
@@ -201,14 +246,16 @@ impl Codex {
         Ok(rpc)
     }
 
-    fn connect(mut process: Process) -> Result<Self, ()> {
+    fn connect(mut process: Process, share_answer: bool) -> Result<Self, ()> {
         let input = process.0.stdin.take().ok_or(())?;
         let output = process.0.stdout.take().ok_or(())?;
         let (tx, frames) = mpsc::sync_channel(MAX_EVENTS);
         thread::Builder::new()
             .spawn(move || {
                 let mut input = BufReader::new(output);
-                while let Ok(frame) = read_frame(&mut input).and_then(control) {
+                while let Ok(frame) =
+                    read_frame(&mut input).and_then(|frame| control(frame, share_answer))
+                {
                     if let Some(msg) = frame {
                         if tx.try_send(msg).is_err() {
                             break;
@@ -437,14 +484,68 @@ mod tests {
         assert!(read_frame(&mut &b"{}"[..]).is_err());
         assert!(read_frame(&mut &b"[]\n"[..]).is_err());
         let delta = json!({"method":"item/agentMessage/delta","params":{"delta":"private"}});
-        assert!(control(delta).unwrap().is_none());
+        assert!(control(delta, true).unwrap().is_none());
         let done = json!({"method":"turn/completed","params":{
             "threadId":"t","turn":{"id":"turn","status":"completed","items":["private"]}
         }});
-        let event = control(done).unwrap().unwrap();
+        let event = control(done, true).unwrap().unwrap();
         assert_eq!(event["params"]["turn"]["id"], "turn");
         assert!(!event.to_string().contains("private"));
-        assert!(control(json!({"id":1,"method":"item/fileChange/requestApproval"})).is_err());
+        assert!(control(
+            json!({"id":1,"method":"item/fileChange/requestApproval"}),
+            true
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn final_message_requires_consent_and_a_recognized_phase() {
+        let msg = json!({"method":"item/completed","params":{
+            "threadId":"t","turnId":"turn","item":{"type":"agentMessage","phase":"final_answer",
+                "text":"uno\n\tdos", "id":"item-1", "extra":"privado"}
+        }});
+        assert!(control(msg.clone(), false).unwrap().is_none());
+        let event = control(msg.clone(), true).unwrap().unwrap();
+        assert_eq!(
+            event["params"],
+            json!({
+                "threadId":"t","turnId":"turn","item":{"type":"agentMessage",
+                    "text":"uno\n\tdos", "id":"item-1", "truncated":false}
+            })
+        );
+        for (path, value) in [
+            ("/method", json!("item/started")),
+            ("/params/turnId", Value::Null),
+            ("/params/item/phase", Value::Null),
+            ("/params/item/phase", json!("commentary")),
+            ("/params/item/type", json!("reasoning")),
+            ("/params/item/type", json!("userMessage")),
+            ("/params/item/id", json!("mal id")),
+            ("/params/item/text", json!(" \n\t")),
+            ("/params/item/text", json!("A\u{202e}B")),
+            ("/params/item/text", json!("A\u{1b}B")),
+        ] {
+            let mut other = msg.clone();
+            *other.pointer_mut(path).unwrap() = value;
+            assert!(control(other, true).unwrap().is_none());
+        }
+    }
+
+    #[test]
+    fn final_message_is_bounded_before_enqueueing_without_splitting_utf8() {
+        let answer = |text: String| {
+            let p = json!({"threadId":"t","turnId":"turn","item":{"type":"agentMessage",
+                "phase":"final_answer","id":"item-1","text":text}});
+            final_answer(&p).unwrap()["item"].take()
+        };
+        let full = "ñ".repeat(32_768);
+        let item = answer(full.clone());
+        assert_eq!(item["truncated"], false);
+        assert_eq!(item["text"], full);
+        let prefix = "a".repeat(65_535);
+        let item = answer(format!("{prefix}ñ"));
+        assert_eq!(item["truncated"], true);
+        assert_eq!(item["text"], prefix);
     }
 
     #[cfg(unix)]
@@ -456,7 +557,7 @@ mod tests {
             .stderr(Stdio::null())
             .spawn()
             .unwrap();
-        let mut rpc = Codex::connect(Process(child)).unwrap();
+        let mut rpc = Codex::connect(Process(child), false).unwrap();
         rpc.thread = "thread-1".to_owned();
         rpc
     }

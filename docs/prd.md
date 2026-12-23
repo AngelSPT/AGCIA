@@ -591,3 +591,17 @@ Usar un proyecto temporal con `salidas/` y `evaluacion/fotos/` ignoradas. Compar
 ### Verificación
 
 Ejercitar con dobles la selección de proyecto/dispositivo, preparación cancelada y fallida, invitación QR bajo demanda, permisos, decisiones limitadas, actividad, revocación, parada y limpieza. Comprobar que no se altera configuración preexistente ni se usa Funnel. No activar red ni dispositivos reales durante el desarrollo.
+
+## 16. Historia 197 · Respuesta final de Codex y traspaso a Android
+
+- **FR-143. Consentimiento en Desktop.** En el panel de Remote, ofrecer compartir la respuesta final del hilo temporal de Codex. Explicar que puede incluir información privada. Exigir una elección explícita por vínculo, desactivada por defecto e independiente de las decisiones sobre comandos. Anunciar `history.page` en el servicio, el proveedor Codex 0.180.0, el proyecto y la sesión solo cuando corresponda. Conservar los permisos existentes y la compatibilidad del piloto.
+- **FR-144. Lectura del resultado.** Con lectura autorizada, atender `GET /v1/sessions/{session_id}/history?limit=1` según `CodexAnswerPage`. Devolver el destino completo de la instantánea y como máximo un mensaje final de asistente del turno completado. Comprobar que `turn_id` y `generation` del mensaje coinciden con el destino. Si falta una respuesta verificable, devolver la página vacía para ese destino. El recibo conserva su función de seguimiento.
+- **NFR-18. Privacidad.** Validar sesión, token y firma de la ruta y consulta exactas. Conservar la correlación HTTP y `no-store`. Excluir razonamiento, fragmentos parciales, comandos y herramientas. Limitar el texto a 65 536 bytes UTF-8 e indicar cualquier recorte. Mantenerlo solo en memoria y descartarlo al aceptar otro envío, revocar, caducar o cerrar. No incluirlo en registros, actividad ni diarios.
+
+### Supuestos
+
+- **S368.** Desktop implementa el perfil opcional del contrato Android existente. Un Markdown en la raíz entrega al agente Android la verificación de S4e, la continuidad de S4f y las siguientes prioridades. La reconexión persistente requiere un diseño posterior compartido. Esta historia conserva el vínculo temporal y deja intacto Android.
+
+### Verificación
+
+Con Codex simulado y peticiones firmadas en loopback, probar dos turnos distintos, capacidad desactivada, destino ajeno, turno o generación incorrectos, ausencia de texto, recorte UTF-8 y revocación. Comprobar que la prueba distingue los identificadores presentes pero diferentes y que no se filtra contenido anterior. No habilitar acceso real ni ejecutar código Android.
