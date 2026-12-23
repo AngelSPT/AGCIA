@@ -948,3 +948,23 @@ Serializar cambios de estado. Rechazar nonces repetidos durante la vigencia de l
 `GET /v1/capabilities` declara únicamente las cinco operaciones implementadas. Para `GET /v1/snapshot` ejecutar una sola consulta acotada `tmux -L agm list-sessions -F` sin shell. Comparar exactamente `@agm_cwd` con la raíz según `agm_core::wsl::encode_cwd`, incluido `hex:`. Omitir sesiones sin marca. Usar IDs opacos estables durante la ejecución para las mismas sesiones, nombre de proyecto neutro, proveedor `other` y estado `unknown` cuando falte evidencia. Nunca leer paneles, comandos ni historial. Un listado válido sin coincidencias produce una lista vacía. Ante fallo o truncamiento devolver 503. Revalidar el acceso antes de entregar datos.
 
 Un temporizador local independiente de `systemd --user` revisa cada cinco minutos solo archivos pertinentes de contrato y cliente de Mobile. Comparar huellas de contenido, deduplicar avisos y excluir el seguimiento recíproco. Nunca ejecutar archivos del repositorio Android. Probar con árboles sintéticos y validar el servicio por loopback contra los esquemas, con repetición, expiración, aislamiento entre raíces y revocación durante una lectura. Quedan pendientes HTTPS privado, revisión de seguridad e integración real.
+
+## 22. Historia 192 · Verificación del destino de AGCIA Remote (PRD §11)
+
+### 22.1 Origen y transporte (S361, NFR-13)
+
+Sin `--origin`, conservar exactamente la salida y el flujo manual de §21, incluido el contrato 1.0.0. En modo QR, aceptar una sola opción `--origin https://<pc>.<red>.ts.net`. Validar el literal antes de emitir la invitación, sin normalizar. Exigir exactamente dos etiquetas antes de `.ts.net`, cada una de 1 a 63 caracteres ASCII entre `a-z`, `0-9` y guiones interiores. Rechazar credenciales, puerto incluso si es 443, ruta incluso si es `/`, consulta, fragmento, punto final y espacios.
+
+`agm-remote` sigue escuchando HTTP solo en `127.0.0.1`. El proxy HTTPS debe conservar el nombre original. En modo QR, antes de procesar el cuerpo o alterar el estado, exigir en **cada petición** un único `Host` igual al nombre configurado sin esquema ni puerto. Devolver 403 con `no-store` si falta, se repite o difiere. Ignorar `Forwarded` y `X-Forwarded-*` para esta decisión. Cualquier cliente local puede enviar ese nombre. El filtro no acredita TLS ni la pertenencia a la red privada.
+
+### 22.2 Invitación y consentimiento (FR-132, FR-133)
+
+`Protocol` proporciona a la consola y al alta la misma huella `H(pc_id)` de §21.2, calculada sobre el ID textual aleatorio de esta ejecución. Codificar en el QR un objeto JSON compacto en UTF-8 con exactamente seis campos. `v` es el número `1`. Las cadenas `origin`, `project_id`, `server_fingerprint`, `expires_at` y `secret` contienen el origen literal, el ID opaco, la huella, el vencimiento UTC RFC 3339 del secreto y el secreto de un uso. Reutilizar el plazo de §21.2 (≤60 s) sin reiniciarlo al dibujar.
+
+Exigir entrada y salida en terminal interactiva privada para el modo QR. Si hay redirección o falla la generación, abortar sin revelar la invitación. Mostrar origen y huella legibles junto al QR generado con `qrcode` 0.14.1 sin características predeterminadas, semibloques Unicode y margen blanco de al menos cuatro módulos. Omitir la línea `secret=`. Mantener la invitación solo en memoria y fuera de registros y diagnósticos.
+
+Antes de enviar el secreto, el operador coteja el nombre con una fuente independiente del QR. El cliente exige ese origen exacto y una invitación vigente, valida cadena y nombre del certificado HTTPS y evita redirecciones. Tras el 201 compara `server_fingerprint` con el QR y la consola. Ante discrepancia aborta sin confirmar. Por separado, el operador del PC coteja la huella de la clave del cliente, el proyecto y `read` antes de `approve ID`. Se mantienen la prueba del desafío y las firmas de §21.2.
+
+### 22.3 Laboratorio (S362)
+
+Ejecutar la CLI en una PTY y decodificar los módulos impresos con un lector independiente. Usar un proxy TLS de prueba en loopback con nombre privado sintético, resolución local y certificado verificado. Cubrir las cinco operaciones de §21, origen y certificado incorrectos, `Host` ausente, duplicado o distinto, huella discordante, caducidad, reutilización, falta de aprobación y redirección de consola. Repetir el flujo manual de 191. Sin publicar servicios, acceder a la red privada ni ejecutar Android.

@@ -1,6 +1,6 @@
 # Estado del proyecto — gestor-multiproyecto
 
-**Feature activa:** v1.11 — AGCIA Remote en Desktop (191)
+**Feature activa:** v1.12 — Verificación del destino de AGCIA Remote (192)
 **Fase:** completado
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
@@ -204,10 +204,14 @@
 | 189 | [Diagnóstico Android y dispositivos](docs/stories/189-android-diagnostico.md) | completada | FR-125, FR-126 y NFR-11. [QA aprobada](docs/qa/189.md) en Windows y WSL. |
 | 190 | [Iniciar un AVD, compilar y probar](docs/stories/190-android-acciones.md) | completada | FR-127, FR-128 y NFR-11. [QA aprobada](docs/qa/190.md). Arranque de AVD y tareas Gradle confirmadas. |
 | 191 | [AGCIA Remote en Desktop](docs/stories/191-agcia-remote.md) | completada | FR-129 a FR-131 y NFR-12. [QA aprobada](docs/qa/191.md). Emparejamiento manual, lectura local de un proyecto, revocación y seguimiento de Mobile. |
+| 192 | [Verificar el destino de AGCIA Remote](docs/stories/192-agcia-remote-qr.md) | completada | FR-132, FR-133 y NFR-13. [QA aprobada](docs/qa/192.md). Invitación QR opcional y ensayo HTTPS en loopback para S4b. |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
 ## Supuestos tomados por las personas
+- S361 (PM, [PRD §11](docs/prd.md)). El operador aporta el origen HTTPS exacto de MagicDNS. El QR identifica la instancia actual y el proyecto. El cliente debe validar HTTPS y cotejar la huella del PC antes de confirmar. En el PC se verifica por separado la clave del cliente.
+- S362 (PM, [PRD §11](docs/prd.md)). Historia 192 limitada a Desktop y laboratorio HTTPS aislado en loopback. Sin publicación, instalaciones ni ejecución de Android. Quedan pendientes la APK, la red privada y el teléfono real.
+
 - S358 (PM, [PRD §10](docs/prd.md)). CLI Rust voluntaria en `127.0.0.1`, un proyecto y un dispositivo por ejecución. Alta manual de un uso con prueba de clave y confirmación local. Lectura durante un máximo de cinco minutos sin renovación y revocación inmediata.
 - S359 (PM, [PRD §10](docs/prd.md)). Probar el subconjunto de contrato 1.0.0 de Mobile (`4179d1f`) con cliente simulado. Quedan pendientes HTTPS privado por Tailscale Serve, revisión de seguridad y validación extremo a extremo. Sin instalación ni teléfono real.
 - S360 (PM, [PRD §10](docs/prd.md)). Seguimiento local de cambios relevantes del contrato y cliente de Mobile fuera de AGCIA, sin avisos duplicados ni bucles entre repositorios.
@@ -339,6 +343,12 @@ olders.json`; tope de recientes 10.
 - Notas de consumo de cuota: —
 
 ## Última sesión
+
+- Fecha: 2026-12-22
+- Resumen — Revisé Mobile S4a (`e2cfaa5`). Los informes de la JVM confirman las dos pruebas de interoperabilidad con Desktop 191. La [historia 192](docs/qa/192.md) añade `--origin` y un QR de un uso en consola privada. Pasaron las cinco operaciones en un laboratorio HTTPS local con ZXing y el flujo manual de 191. El servidor rechazó la invitación vencida tras 60 s. El observador de WSL detectó los cambios de Mobile y encoló el aviso.
+- Siguiente paso — Integrar la [invitación en S4b](docs/agcia-remote.md#invitación-por-qr-para-s4b). El cliente debe validar el origen antes del alta y cotejar la huella del PC antes de confirmar. Falta probar Keystore y el transporte de la APK. No se encontró Tailscale en WSL ni en Windows. Quedan pendientes la revisión de seguridad, la comprobación del proxy privado y la prueba autorizada en teléfono.
+
+### Cierre de la historia 191
 
 - Fecha: 2026-12-22
 - Resumen — La [historia 191](docs/qa/191.md) añadió `agm-remote`, una CLI voluntaria en WSL. Se validaron cinco operaciones contra el contrato 1.0.0 de Mobile (`4179d1f`) con claves de ensayo y tmux aislado. Las sesiones se identifican sin revelar su contenido y el estado del turno queda en `unknown`. Se comprobó el temporizador de usuario `agcia-watch-mobile.timer`, que revisa los cambios del cliente y del contrato cada cinco minutos mientras siga activa la sesión de WSL.

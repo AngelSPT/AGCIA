@@ -136,7 +136,7 @@ fn timestamp(at: OffsetDateTime) -> String {
     at.format(&Rfc3339).expect("fecha UTC RFC 3339")
 }
 
-fn single<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+pub(super) fn single<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     let mut values = headers.get_all(name).iter();
     let value = values.next()?.to_str().ok()?;
     (values.next().is_none() && !value.is_empty()).then_some(value)
@@ -246,6 +246,22 @@ impl Protocol {
 
     pub fn secret(&self) -> &str {
         &self.secret
+    }
+
+    pub fn server_fingerprint(&self) -> String {
+        hash(&self.pc_id)
+    }
+
+    pub fn secret_expires_at(&self) -> String {
+        timestamp(self.secret_until.utc)
+    }
+
+    pub fn secret_expired(&self) -> bool {
+        self.secret_until.expired()
+    }
+
+    pub fn awaiting_pairing(&self) -> bool {
+        self.pairing.is_none() && !self.revoked
     }
 
     pub fn pending(&self) -> Option<(String, String)> {
@@ -466,7 +482,7 @@ impl Protocol {
         };
         let payload = json!({
             "pairing_id":p.id, "challenge":p.challenge,
-            "server_fingerprint":hash(&self.pc_id), "expires_at":timestamp(p.until.utc)
+            "server_fingerprint":self.server_fingerprint(), "expires_at":timestamp(p.until.utc)
         });
         self.pairing = Some(p);
         Ok(payload)
@@ -666,6 +682,24 @@ mod tests {
             assert_eq!(value.as_object().unwrap().len(), 2);
         }
         value
+    }
+
+    #[test]
+    fn invitation_and_create_share_the_instance_and_keep_the_secret_deadline() {
+        let mut p = Protocol::new();
+        let c = Client::new();
+        assert!(p.awaiting_pairing() && !p.secret_expired());
+        assert_eq!(p.server_fingerprint(), hash(p.pc_id.as_bytes()));
+        let fingerprint = p.server_fingerprint();
+        p.secret_until = Deadline::after(Duration::from_secs(30));
+        let deadline = p.secret_until;
+        assert_eq!(p.secret_expires_at(), timestamp(deadline.utc));
+        let create = c.request(CREATE, "alta", &c.body(&p).to_string(), p.secret());
+        let response = check(&mut p, &create, 201);
+        assert_eq!(response["server_fingerprint"], fingerprint);
+        assert_eq!(p.secret_until, deadline);
+        assert!(!p.awaiting_pairing());
+        assert_ne!(p.server_fingerprint(), Protocol::new().server_fingerprint());
     }
 
     #[test]

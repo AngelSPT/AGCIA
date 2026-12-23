@@ -506,3 +506,22 @@ Mobile completó S1–S3 con datos simulados. Para avanzar en S4, quien trabaja 
 ### Verificación
 
 Probar por loopback con cliente, claves y proyectos de prueba. Validar respuestas contra los esquemas de Mobile y comprobar alta denegada, expiración, repetición, aislamiento entre proyectos, lectura actualizada, escritura rechazada y revocación. Simular cambios relevantes e irrelevantes de Mobile sin activar el observador del otro repositorio. Registrar por separado lo pendiente de validar en la red privada.
+
+## 11. AGCIA Remote · Verificar el destino del emparejamiento
+
+### Historia 192 — Reconocer la instancia de Desktop antes de confirmar
+
+Mobile documentó en S4a (`e2cfaa5`) las cinco operaciones de la historia 191 probadas desde la JVM. Para preparar S4b, la persona que vincula el dispositivo necesita comprobar a qué PC se conecta y qué clave autoriza.
+
+- **FR-132. Invitación por QR.** Con `--origin`, la CLI de WSL acepta solo el origen HTTPS exacto del PC en MagicDNS (`https://<pc>.<red>.ts.net`). Rechazar destinos ambiguos o inválidos antes de mostrar la invitación. En una consola privada, mostrar el origen y la huella de la instancia en texto legible y un QR con ambos datos, el ID opaco del proyecto, el vencimiento y el secreto de un uso válido hasta 60 s. Excluir rutas, credenciales duraderas y datos de sesiones. Evitar registrar o redirigir la invitación.
+- **FR-133. Cotejo antes de confirmar.** El usuario verifica el origen antes de enviar el secreto y compara la huella de la consola y del QR con `server_fingerprint` de la respuesta de alta. Ante discrepancias debe interrumpir el alta. En el PC comprueba por separado la huella de la clave del cliente, el proyecto y el permiso `read` antes de aprobar explícitamente la solicitud. Escanear el QR nunca concede acceso.
+- **NFR-13. Compatibilidad.** Conservar el contrato 1.0.0, las restricciones de §10 y el flujo manual sin `--origin`. La CLI sigue escuchando únicamente en `127.0.0.1`.
+
+### Supuestos
+
+- **S361.** El operador aporta el origen. La huella identifica la ejecución actual. La validación HTTPS del destino corresponde al cliente y sigue siendo necesaria.
+- **S362.** Esta entrega prepara la parte de Desktop. La integración en la APK, la verificación en la red privada y la prueba con teléfono quedan pendientes.
+
+### Verificación
+
+En un laboratorio HTTPS aislado en loopback, comprobar el QR y las cinco operaciones con datos sintéticos. Probar origen erróneo, huella distinta, secreto caducado o reutilizado y falta de consentimiento. Repetir la prueba manual de 191. Sin publicar servicios, instalar componentes, acceder a la red real ni ejecutar código de Android.

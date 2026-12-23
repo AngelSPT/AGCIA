@@ -48,27 +48,39 @@ def digest(data):
 
 
 class Client:
-    def __init__(self, contract, process):
-        self.process = process
+    def __init__(self, contract, process, console=None):
+        self.reader = console or process.stdout
+        self.writer = console or process.stdin
         self.schemas = contract["$defs"]
         self.key = ec.generate_private_key(ec.SECP256R1())
         self.point = self.key.public_key().public_bytes(
             serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
         self.token = ""
         self.lines = b""
-        props = {}
-        for _ in range(3):
-            name, value = self.line().split("=", 1)
-            props[name] = value
+        props = self.invitation()
         url = urlsplit(props["url"])
         require(url.hostname == "127.0.0.1" and url.port, "Debe escuchar en loopback")
         self.port = url.port
         self.secret = props["secret"]
         self.project = props["project_id"]
+        self.fingerprint = props.get("server_fingerprint")
+
+    def invitation(self):
+        props = {}
+        for _ in range(3):
+            name, value = self.line().split("=", 1)
+            props[name] = value
+        return props
+
+    def connection(self):
+        return http.client.HTTPConnection("127.0.0.1", self.port, timeout=8)
+
+    def pending(self):
+        return self.line()
 
     def line(self):
         deadline = time.monotonic() + 8
-        fd = self.process.stdout.fileno()
+        fd = self.reader.fileno()
         while b"\n" not in self.lines:
             ready, _, _ = select.select([fd], [], [], max(0, deadline - time.monotonic()))
             require(ready, "Tiempo agotado esperando la consola local")
@@ -76,11 +88,11 @@ class Client:
             require(data, "Cierre inesperado de la consola local")
             self.lines += data
         line, self.lines = self.lines.split(b"\n", 1)
-        return line.decode().strip()
+        return line.decode().rstrip("\r")
 
     def command(self, line, expected):
-        self.process.stdin.write((line + "\n").encode())
-        self.process.stdin.flush()
+        self.writer.write((line + "\n").encode())
+        self.writer.flush()
         require(self.line() == expected, "El operador no obtuvo el acuse esperado")
 
     def check(self, name, data):
@@ -110,7 +122,7 @@ class Client:
         lines = ["AGCIA-1", method, path, req_id, idem, nonce, digest(data), digest(cred.encode())]
         signed = "\n".join(lines).encode()
         headers["X-AGCIA-Signature"] = self.sign(signed + (b"X" if bad else b""))
-        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=8)
+        conn = self.connection()
         try:
             conn.request(method, path, data, headers)
             resp = conn.getresponse()
@@ -134,8 +146,10 @@ class Client:
         self.call("POST", AUTH, [401, 403], body=body, idem="alterada", bad=True)
         self.call("POST", AUTH, [403], body=dict(body, requested_project_ids=["otro"]), idem="ajeno")
         start = self.call("POST", AUTH, [201], "PairingCreateResponse", body, "alta")
+        if self.fingerprint is not None:
+            require(start["server_fingerprint"] == self.fingerprint, "Instancia inesperada")
         pid = start["pairing_id"]
-        require(self.line() == f"pending={pid} fingerprint={digest(self.point)}",
+        require(self.pending() == f"pending={pid} fingerprint={digest(self.point)}",
                 "La huella local no coincide con la clave")
         replay = self.call("POST", AUTH, [201], "PairingCreateResponse", body, "alta")
         require(replay["challenge"] == start["challenge"], "Se duplicó el desafío")

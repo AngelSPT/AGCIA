@@ -1,4 +1,5 @@
 //! S358. Servicio voluntario de WSL. Toda la autorización vive en este proceso.
+mod invitation;
 mod protocol;
 mod tmux;
 
@@ -10,6 +11,7 @@ use hyper::{
     service::service_fn,
 };
 use hyper_util::rt::{TokioIo, TokioTimer};
+use invitation::Origin;
 use protocol::{Decision, Protocol};
 use std::{
     convert::Infallible,
@@ -28,7 +30,7 @@ use tokio::{
     time::timeout,
 };
 
-const USAGE: &str = "agm-remote --project <ruta absoluta en WSL> [--port 0] [--socket agm]";
+const USAGE: &str = "agm-remote --project <ruta absoluta en WSL> [--port 0] [--socket agm] [--origin https://<pc>.<red>.ts.net]";
 const READ_TIMEOUT: Duration = Duration::from_secs(3);
 const MAX_BODY: usize = 16 * 1024;
 const MAX_CONNECTIONS: usize = 16;
@@ -37,10 +39,12 @@ struct Options {
     project: String,
     port: u16,
     socket: String,
+    origin: Option<Origin>,
 }
 
 fn options(mut args: impl Iterator<Item = OsString>) -> Option<Options> {
     let (mut project, mut port, mut socket) = (None, None, None);
+    let mut origin = None;
     while let Some(key) = args.next() {
         let value = args.next()?.into_string().ok()?;
         match key.to_str()? {
@@ -52,6 +56,7 @@ fn options(mut args: impl Iterator<Item = OsString>) -> Option<Options> {
                 project = Some(value);
             }
             "--port" if port.is_none() => port = Some(value.parse().ok()?),
+            "--origin" if origin.is_none() => origin = Some(Origin::parse(value)?),
             "--socket" if socket.is_none() => {
                 if value.is_empty()
                     || value.len() > 64
@@ -72,17 +77,26 @@ fn options(mut args: impl Iterator<Item = OsString>) -> Option<Options> {
         project: project?,
         port: port.unwrap_or(0),
         socket: socket.unwrap_or_else(|| "agm".into()),
+        origin,
     })
 }
 
 struct Server {
     protocol: Mutex<Protocol>,
     source: tmux::Source,
+    origin: Option<Origin>,
 }
 
 impl Server {
     async fn handle(&self, req: Request<Incoming>) -> Response<Vec<u8>> {
         let (parts, body) = req.into_parts();
+        if self
+            .origin
+            .as_ref()
+            .is_some_and(|origin| !origin.matches(&parts.headers))
+        {
+            return protocol::error(&parts.headers, 403);
+        }
         if body.size_hint().lower() > MAX_BODY as u64 {
             return protocol::error(&parts.headers, 413);
         }
@@ -99,11 +113,21 @@ impl Server {
             let mut auth = self.protocol.lock().unwrap();
             let before = auth.pending();
             let decision = auth.handle(&request);
-            let pending = auth.pending().filter(|p| Some(p) != before.as_ref());
+            let pending =
+                auth.pending()
+                    .filter(|p| Some(p) != before.as_ref())
+                    .map(|(id, fingerprint)| {
+                        let consent = self
+                            .origin
+                            .as_ref()
+                            .map(|o| o.consent(&auth))
+                            .unwrap_or_default();
+                        format!("{consent}pending={id} fingerprint={fingerprint}")
+                    });
             (decision, pending)
         };
-        if let Some((id, fingerprint)) = pending {
-            let _ = writeln!(io::stdout(), "pending={id} fingerprint={fingerprint}");
+        if let Some(message) = pending {
+            let _ = writeln!(io::stdout(), "{message}");
         }
         match decision {
             Decision::Reply(response) => response,
@@ -153,21 +177,43 @@ async fn serve(opts: Options) -> io::Result<()> {
     let auth = Protocol::new();
     eprintln!("Comprueba la huella, el proyecto y el permiso read antes de aprobar.");
     eprintln!("Usa approve ID para aprobar, revoke para revocar y quit para salir.");
-    writeln!(
-        io::stdout(),
-        "url=http://{}\nproject_id={}\nsecret={}",
-        listener.local_addr()?,
-        auth.project_id(),
-        auth.secret()
-    )?;
+    let addr = listener.local_addr()?;
+    let mut screen = if let Some(origin) = &opts.origin {
+        Some(origin.show(&auth, addr)?)
+    } else {
+        writeln!(
+            io::stdout(),
+            "url=http://{addr}\nproject_id={}\nsecret={}",
+            auth.project_id(),
+            auth.secret()
+        )?;
+        None
+    };
     let server = Arc::new(Server {
         protocol: Mutex::new(auth),
         source: tmux::Source::new(opts.socket, &opts.project),
+        origin: opts.origin,
     });
     let permits = Arc::new(Semaphore::new(MAX_CONNECTIONS));
     let mut commands = console();
+    let interrupt = tokio::signal::ctrl_c();
+    tokio::pin!(interrupt);
+    // Revisar también el reloj UTC tras una suspensión, solo mientras se ve el QR.
+    let mut check = tokio::time::interval(Duration::from_secs(1));
+    let mut visible = screen.is_some();
     loop {
         tokio::select! {
+            result = &mut interrupt, if server.origin.is_some() => return result,
+            _ = check.tick(), if visible => {
+                let auth = server.protocol.lock().unwrap();
+                if !auth.awaiting_pairing() {
+                    visible = false;
+                } else if auth.secret_expired() {
+                    visible = false;
+                    drop(screen.take());
+                    writeln!(io::stdout(), "expired")?;
+                }
+            }
             line = commands.recv() => {
                 let Some(line) = line else { return Ok(()) };
                 let message = {
@@ -176,6 +222,8 @@ async fn serve(opts: Options) -> io::Result<()> {
                         "quit" => return Ok(()),
                         "revoke" => {
                             auth.revoke();
+                            drop(screen.take());
+                            visible = false;
                             "revoked"
                         }
                         s if s.strip_prefix("approve ").is_some_and(|id| auth.approve(id)) => "approved",
@@ -222,6 +270,12 @@ mod tests {
         let defaults = parse(&["--project", root]).unwrap();
         assert_eq!(defaults.socket, "agm");
         assert_eq!(defaults.port, 0);
+        assert!(defaults.origin.is_none());
+        let origin = "https://pc.red.ts.net";
+        assert!(parse(&["--project", root, "--origin", origin])
+            .unwrap()
+            .origin
+            .is_some());
         for args in [
             &[][..],
             &["--project", "."],
@@ -229,15 +283,58 @@ mod tests {
             &["--project", root, "--project", root],
             &["--project", root, "--socket", "../another"],
             &["--project", root, "--port", "65536"],
+            &["--project", root, "--origin"],
+            &["--project", root, "--origin", "http://pc.red.ts.net"],
+            &["--project", root, "--origin", origin, "--origin", origin],
         ] {
             assert!(parse(args).is_none());
         }
     }
 
+    #[tokio::test]
+    async fn exact_single_host_precedes_body_and_auth_on_every_route() {
+        for route in [
+            "POST /v1/pairings",
+            "POST /v1/pairings/id/confirm",
+            "GET /v1/capabilities",
+            "GET /v1/snapshot",
+            "DELETE /v1/devices/id",
+        ] {
+            for host in [
+                "",
+                "Host: \r\n",
+                "Host: PC.red.ts.net\r\n",
+                "Host: pc.red.ts.net:443\r\n",
+                "Host: pc.red.ts.net.\r\n",
+                "Host: localhost\r\n",
+                "Host: pc.red.ts.net\r\nhOsT: pc.red.ts.net\r\n",
+                "Host: localhost\r\nHost: pc.red.ts.net\r\n",
+                "Host: pc.red.ts.net, localhost\r\n",
+            ] {
+                let raw = format!(
+                    "{route} HTTP/1.1\r\n{host}Forwarded: host=pc.red.ts.net\r\nX-Forwarded-Host: pc.red.ts.net\r\nX-Request-Id: dest\r\nContent-Length: 16385\r\n\r\n"
+                );
+                let response =
+                    exchange_at(&raw, Origin::parse("https://pc.red.ts.net".into())).await;
+                assert!(response.starts_with("HTTP/1.1 403"), "{route} {host:?}");
+                assert!(response.contains("cache-control: no-store"));
+                assert!(response.contains("x-request-id: dest"));
+            }
+        }
+        let raw = "POST /v1/pairings HTTP/1.1\r\nhoST: pc.red.ts.net\r\nX-Forwarded-Host: localhost\r\nContent-Length: 16385\r\n\r\n";
+        let response = exchange_at(raw, Origin::parse("https://pc.red.ts.net".into())).await;
+        assert!(response.starts_with("HTTP/1.1 413"));
+    }
+
     async fn exchange(raw: &str) -> String {
+        exchange_at(raw, None).await
+    }
+
+    async fn exchange_at(raw: &str, origin: Option<Origin>) -> String {
         let server = Server {
             protocol: Mutex::new(Protocol::new()),
             source: tmux::Source::new("test".into(), "/tmp/unused"),
+            origin,
         };
         let (mut client, stream) = duplex(64 * 1024);
         client.write_all(raw.as_bytes()).await.unwrap();

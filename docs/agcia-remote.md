@@ -1,6 +1,6 @@
 # AGCIA Remote · Desktop y Mobile
 
-Este documento coordina la historia 191 de Desktop con S4 de AGCIA Remote para Android. El plan de Mobile se encuentra en `../agcia-android-remote/docs/integracion-desktop.md` desde la raíz de Desktop. Tomamos como referencia el contrato `docs/contract/contract.json` 1.0.0 de Mobile, commit `4179d1f`. El [perfil de firma de Desktop](architecture.md#212-perfil-propuesto-para-mobile-fr-129-fr-131) completa las decisiones que faltaban en ese contrato. Se debe comprobar la interoperabilidad antes de habilitar la conexión real.
+Mobile S4a (`e2cfaa5`) probó las cinco operaciones de Desktop 191 (`d9bd81e`) desde Kotlin en la JVM. La historia 192 añade una invitación por QR para S4b. Se mantienen el contrato 1.0.0 y el [perfil de firma](architecture.md#212-perfil-propuesto-para-mobile-fr-129-fr-131). El plan de Mobile se encuentra en `../agcia-android-remote/docs/integracion-desktop.md` desde la raíz de Desktop. Sigue pendiente el ensayo de la APK en la red privada.
 
 ## Qué puede probar Mobile
 
@@ -31,7 +31,40 @@ target/debug/agm-remote --project /ruta/absoluta/de/prueba --socket nombre-de-pr
 
 Los teléfonos no deben intentar conectar a su propio `127.0.0.1`. El salto local se reserva al PC. Para un teléfono queda pendiente probar el origen HTTPS exacto a través de [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve), la política de red privada y la revisión de seguridad con el cliente real. Nunca enviar el secreto a una dirección HTTP remota ni seguir redirecciones. Esta entrega no configura Tailscale ni publica un puerto.
 
-## Intercambio propuesto para S4
+## Invitación por QR para S4b
+
+Utiliza una consola privada interactiva de WSL con UTF-8, colores ANSI y pantalla alternativa. Se recomiendan 120 columnas y 60 filas para ver el código completo. Evita grabaciones de terminal, capturas y lectores de QR externos. La dirección de este ejemplo es ficticia. La opción `--origin` declara el destino esperado. No instala un certificado, no crea un proxy y no habilita el acceso desde Android.
+
+```bash
+target/debug/agm-remote --project /ruta/absoluta/de/prueba --socket nombre-de-prueba \
+  --origin https://pc-prueba.red-prueba.ts.net
+```
+
+El operador debe obtener el [nombre HTTPS del equipo en MagicDNS](https://tailscale.com/docs/how-to/set-up-https-certificates) por un medio independiente. Esta versión admite exactamente `https://<pc>.<red>.ts.net`, con etiquetas DNS en minúsculas, sin puerto, ruta ni barra final. El binario sigue escuchando en loopback. En modo QR exige un único `Host` con el nombre exacto, sin puerto. El filtro permite detectar un destino incoherente. Un proceso local puede enviar esa cabecera y sigue obligado a autenticarse.
+
+El QR contiene un objeto JSON UTF-8 con estos seis campos. Los valores de la última columna describen el formato.
+
+| Campo | Tipo | Valor |
+| --- | --- | --- |
+| `v` | número | `1`, versión de la invitación |
+| `origin` | cadena | Origen HTTPS exacto, sin `/v1` |
+| `project_id` | cadena | ID opaco del único proyecto de esta ejecución |
+| `server_fingerprint` | cadena | SHA-256 del texto UTF-8 de `pc_id`, en base64url sin relleno |
+| `expires_at` | cadena | Vencimiento del secreto en UTC RFC 3339, máximo 60 s |
+| `secret` | cadena | 32 bytes aleatorios en base64url sin relleno, solo para iniciar el alta |
+
+El servidor asigna `pairing_id` al recibir la primera petición válida. No debe anticiparse en el QR. El proyecto y la huella son efímeros y cambian al reiniciar. La huella identifica la instancia del auxiliar, no el certificado ni una identidad permanente del PC.
+
+### Orden de verificación en Android
+
+1. Antes de enviar el secreto, comprobar en el teléfono la versión, el vencimiento y el origen exacto contra el nombre conocido del PC. Rechazar discrepancias, certificados no válidos para ese nombre y toda redirección. Usar la [verificación HTTPS de Android](https://developer.android.com/privacy-and-security/security-ssl). Nunca utilizar un lector que abra el contenido del QR como una URL.
+2. Tras el alta con respuesta 201, cotejar `server_fingerprint` con el QR y la consola **antes de confirmar**. Si difieren, descartar el alta y revocarla en el PC. En S4a, `DesktopClient.begin` conserva la huella y `sessions` la compara con el ID recibido en la instantánea. S4b necesita además la comparación previa con la invitación. Conservar la comprobación de la instantánea.
+3. En el PC, cotejar la huella de la **clave del teléfono** con la que muestra el cliente, el proyecto y el permiso `read`. Usar `approve ID` solo para esa solicitud. Ante una duda, usar `revoke` o `quit`. Escanear el QR no autoriza lecturas.
+4. Confirmar desde el cliente con la misma clave. Mantener las credenciales en memoria. Verificar en la APK el desbloqueo de Keystore, la revocación y el borrado al desvincular.
+
+Antes de utilizar un teléfono falta comprobar el certificado real, los permisos de la red privada, que el proxy conserva el nombre exacto y que el salto hacia WSL llega al auxiliar previsto. No relajar la comprobación de `Host` si falla esa prueba. La revisión de seguridad y la autorización para conectar el dispositivo siguen pendientes.
+
+## Intercambio de S4
 
 Usar UTF-8 y base64url sin relleno. El cliente puede obtener la clave de firma con [Android Keystore](https://developer.android.com/privacy-and-security/keystore). Para `device_public_key` enviar el punto SEC1 sin comprimir (04 hexadecimal seguido de X e Y de 32 bytes cada uno). La huella que se compara es base64url de SHA-256 de esos 65 bytes. Firmar con `SHA256withECDSA` y transportar la firma DER en base64url. Desktop utiliza [ring](https://docs.rs/ring/latest/ring/signature/index.html) para verificarla.
 
@@ -60,6 +93,8 @@ python3 -B -m unittest scripts.test_watch_mobile
 ```
 
 La prueba de contrato usa por defecto `../agcia-android-remote/docs/contract/contract.json`. También admite `--contract RUTA`. Genera claves de prueba y abre el binario en loopback con un servidor tmux temporal y un socket independiente. Comprueba la huella, la firma, el consentimiento, la repetición, la visibilidad de las sesiones y la revocación. Los esquemas proceden de Mobile y el firmante de prueba usa Python. La prueba no ejecuta código de Android.
+
+Para ensayar S4b se requieren además Python 3.11 o posterior, OpenSSL, Pillow y `zxing-cpp` (probado con 3.2.2). Ejecuta `python3 -B scripts/check_remote_qr.py`. Añade `--wait-expiry` para esperar también los 60 s reales y verificar el rechazo de la invitación vencida. El ensayo decodifica los semibloques de una pseudoterminal con ZXing y utiliza un proxy local con certificado temporal. Solo el cliente de prueba confía en ese certificado. La conexión se dirige a loopback sin consultar DNS. Se verifican los rechazos de origen, certificado y huella, el consentimiento y las cinco operaciones. Este ensayo no acredita la configuración de Tailscale ni la conectividad desde el teléfono.
 
 ## Seguimiento local de Mobile
 
