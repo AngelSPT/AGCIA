@@ -110,11 +110,12 @@ class Client(Console):
     def sign(self, data):
         return enc(self.key.sign(data, ec.ECDSA(hashes.SHA256())))
 
-    def call(self, method, path, expected, schema="Error", body=None, idem="", nonce=None, bad=False):
+    def call(self, method, path, expected, schema="Error", body=None, idem="", nonce=None, bad=False, discard=False):
         req_id = str(uuid.uuid4())
         nonce = nonce or enc(secrets.token_bytes(16))
         data = json.dumps(body, separators=(",", ":")).encode() if body is not None else b""
-        cred = self.secret if path == AUTH else ("" if method == "POST" else self.token)
+        confirm = method == "POST" and path.startswith(AUTH + "/") and path.endswith("/confirm")
+        cred = self.secret if path == AUTH else ("" if confirm else self.token)
         headers = {"X-Request-Id": req_id, "X-AGCIA-Nonce": nonce}
         if idem:
             headers["Idempotency-Key"] = idem
@@ -131,6 +132,8 @@ class Client(Console):
         try:
             conn.request(method, path, data, headers)
             resp = conn.getresponse()
+            if discard:
+                return
             raw = resp.read()
             require(resp.status in expected, f"{method} {schema} devolvió HTTP {resp.status}")
             require(resp.getheader("Cache-Control") == "no-store", "Falta no-store")

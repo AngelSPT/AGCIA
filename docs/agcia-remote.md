@@ -1,12 +1,12 @@
 # AGCIA Remote · Desktop y Mobile
 
-Mobile S4b (`eeeb16a`) generó una APK de ensayo independiente, `dev.agcia.remote.pilot`. Su laboratorio en la JVM comprobó el QR de Desktop 192 (`5867410`) y las cinco operaciones por HTTPS local. Las variantes demo y real de Mobile siguen sin acceso a Internet. La historia 193 permite preparar el puerto de Desktop antes de escanear. Se mantienen el contrato 1.0.0 y el [perfil de firma](architecture.md#212-perfil-propuesto-para-mobile-fr-129-fr-131).
+El piloto de Android permitió vincular un teléfono con el PC por HTTPS privado y consultar una sesión sintética. La prueba terminó con la ruta temporal cerrada y el seguimiento automático detenido. El visor compacto del QR y el autocompletado del identificador se usaron como auxiliares temporales del ensayo.
 
-El procedimiento de Mobile está en `../agcia-android-remote/docs/integracion-desktop.md` desde la raíz de Desktop. S4c sigue pendiente de comprobar la red privada, la cámara, el desbloqueo y la retirada de la clave en un dispositivo autorizado.
+La historia 194 incorpora [acciones de Codex en Desktop](#acciones-de-codex-en-desktop) para un cliente compatible con el contrato 1.0.0. La aplicación Android se desarrolla en otro repositorio. Consulta `../agcia-android-remote/docs/integracion-desktop.md` desde la raíz de Desktop.
 
 ## Qué puede probar Mobile
 
-El binario auxiliar de Desktop se ejecuta por separado en WSL. Solo tiene acceso de lectura a metadatos de un proyecto seleccionado en el PC. El arranque normal de la interfaz de AGCIA mantiene Remote desactivado. El perfil inicial es temporal, para un dispositivo por proceso. No modifica los agentes ni la configuración de red.
+El binario auxiliar de Desktop se ejecuta por separado en WSL. Por defecto solo permite leer metadatos de un proyecto seleccionado en el PC. El arranque normal de la interfaz de AGCIA mantiene Remote desactivado. El perfil inicial es temporal, para un dispositivo por proceso. No modifica los agentes ni la configuración de red.
 
 | Operación | Permiso y efecto |
 | --- | --- |
@@ -16,7 +16,7 @@ El binario auxiliar de Desktop se ejecuta por separado en WSL. Solo tiene acceso
 | `GET /v1/snapshot` | Token y firma. Devuelve el proyecto autorizado y las sesiones coincidentes del servidor tmux de AGCIA. |
 | `DELETE /v1/devices/{device_id}` | Token y firma del propio dispositivo. Revoca su acceso. |
 
-La instantánea identifica sesiones por valores opacos. El estado `unknown` indica que tmux acredita su existencia pero no confirma el estado del turno. No debe interpretarse como una finalización. Sin coincidencias se obtiene una colección vacía. Si falla la consulta se devuelve un error. Quedan cerrados el historial, Git, eventos, instrucciones, aprobaciones y renovación.
+La instantánea identifica sesiones por valores opacos. El estado `unknown` indica que tmux acredita su existencia pero no confirma el estado del turno. No debe interpretarse como una finalización. Sin coincidencias se obtiene una colección vacía. Si falla la consulta se devuelve un error. En el perfil de lectura quedan cerrados el historial, Git, eventos, instrucciones, aprobaciones y renovación.
 
 ## Prueba en un PC de desarrollo
 
@@ -31,7 +31,7 @@ target/debug/agm-remote --project /ruta/absoluta/de/prueba --socket nombre-de-pr
 3. Compara la huella de la clave que muestra el cliente con la del PC y verifica la carpeta y el permiso. En la consola local usa `approve ID`, sustituyendo ID por el identificador de esa petición. Si no reconoces el dispositivo, usa `revoke` o `quit`.
 4. Envía la confirmación. Cada lectura exige el token de acceso, válido hasta cinco minutos, y una firma nueva. `revoke` retira el acceso desde el PC. `quit` cierra el servicio. El siguiente proceso no reutiliza credenciales.
 
-Los teléfonos no deben intentar conectar a su propio `127.0.0.1`. El salto local se reserva al PC. Para un teléfono queda pendiente probar el origen HTTPS exacto a través de [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve), la política de red privada y la revisión de seguridad con el cliente real. Nunca enviar el secreto a una dirección HTTP remota ni seguir redirecciones. Esta entrega no configura Tailscale ni publica un puerto.
+Los teléfonos no deben intentar conectar a su propio `127.0.0.1`. El salto local se reserva al PC. En cada instalación comprueba el origen HTTPS exacto a través de [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve), la política de red privada y la revisión de seguridad con el cliente real. Nunca enviar el secreto a una dirección HTTP remota ni seguir redirecciones. Esta entrega no configura Tailscale ni publica un puerto.
 
 ## Preparar el puerto para S4c
 
@@ -88,7 +88,7 @@ El servidor asigna `pairing_id` al recibir la primera petición válida. No debe
 3. En el PC, cotejar la huella de la **clave del teléfono** con la que muestra el cliente, el proyecto y el permiso `read`. Usar `approve ID` solo para esa solicitud. Ante una duda, usar `revoke` o `quit`. Escanear el QR no autoriza lecturas.
 4. Confirmar desde el cliente con la misma clave. Mantener las credenciales en memoria. Verificar en la APK el desbloqueo de Keystore, la revocación y el borrado al desvincular.
 
-Antes de utilizar un teléfono falta comprobar el certificado real, los permisos de la red privada, que el proxy conserva el nombre exacto y que el salto hacia WSL llega al auxiliar previsto. No relajar la comprobación de `Host` si falla esa prueba. La revisión de seguridad y la autorización para conectar el dispositivo siguen pendientes.
+Antes de conectar otro teléfono comprueba el certificado real, los permisos de la red privada, que el proxy conserva el nombre exacto y que el salto hacia WSL llega al auxiliar previsto. No relajar la comprobación de `Host` si falla esa prueba. La revisión de seguridad y la autorización para conectar el dispositivo siguen pendientes.
 
 ## Intercambio de S4
 
@@ -101,11 +101,40 @@ Usar UTF-8 y base64url sin relleno. El cliente puede obtener la clave de firma c
 - En las lecturas y la baja enviar `Authorization: Bearer <token>`. Para la firma usar el token sin el prefijo. No persistirlo en registros ni incluirlo en una URL. Respetar `Retry-After` en 429.
 - Los POST utilizan `Content-Type: application/json`. Si el PC aún no ha aprobado el alta, la confirmación responde `403 forbidden`. Tras comprobar el consentimiento en la consola, volver a firmar el mismo cuerpo con la misma clave de idempotencia y nonce nuevo. No repetir automáticamente una denegación.
 
+## Acciones de Codex en Desktop
+
+La APK piloto solicita únicamente `read`. **No hay botones de envío o aprobación en esa APK.** Para probar las acciones sin teléfono ni credenciales, usa `scripts/check_remote_actions.py` según [Validar el contrato](#validar-el-contrato). El ensayo sustituye Codex por un proceso local y no ejecuta los comandos de ejemplo.
+
+El perfil opcional de WSL requiere Codex CLI 0.180.0. Para iniciar el auxiliar en una consola privada con un proyecto de prueba, indica el ejecutable local de confianza por su ruta absoluta.
+
+```bash
+target/debug/agm-remote --project /ruta/absoluta/de/prueba --codex "$(command -v codex)"
+```
+
+Con el binario real, enviar instrucciones puede consumir cuota y transmitir datos al proveedor. Elige un proyecto de confianza. La opción abre un hilo efímero de [Codex App Server](https://developers.openai.com/codex/app-server/) por entrada y salida estándar después del consentimiento y la confirmación. La política inicial es `read-only` con solicitudes de permiso `on-request`. **Autorizar una ejecución puede conceder acceso fuera de ese entorno restringido.** El perfil no se conecta a las terminales abiertas. Detén el auxiliar con `quit`. Con `revoke` o la baja desde el cliente se cierra el hilo y se retira el permiso. La revocación no deshace acciones anteriores.
+
+### Integración del cliente
+
+1. Solicita `read` y solo los permisos adicionales necesarios. El operador del PC debe verificar el proyecto, las huellas, el identificador y todos los permisos de `permission=` antes de escribir `approve ID`. Repite la misma lista en el mismo orden al confirmar. Comprueba las capacidades del proveedor y la sesión antes de mostrar controles.
+2. Usa token y firma en las cuatro rutas de la tabla. Firma la ruta con la consulta exacta si la hay. En cada POST usa un UUID como `Idempotency-Key` y como `idempotency_key` del cuerpo. Envía `confirmed_at` en UTC RFC 3339 tras la confirmación del usuario, con un margen de 60 segundos. Actualiza la instantánea para obtener el destino completo antes de actuar.
+3. Para una decisión, muestra el comando íntegro, directorio, motivo, alcance, destino y vencimiento. Exige autenticación del usuario para enviar o decidir. Distingue el `request_id` que identifica la solicitud de Codex en el cuerpo de la decisión del identificador HTTP nuevo de cada intento.
+
+| Ruta | Permiso | Resultado |
+| --- | --- | --- |
+| `POST /v1/sessions/{session_id}/instructions` | `instruction.submit` | Texto de hasta 8192 bytes UTF-8 y `target` de la instantánea. Un solo turno activo. HTTP 202 devuelve un recibo. |
+| `GET /v1/receipts/{receipt_id}` | `instruction.submit` | El ID es la clave de idempotencia original. `delivered` indica que Codex aceptó el turno. `completed` requiere su evento de finalización. |
+| `GET /v1/approvals?limit=50` | `approval.resolve` | Solicitudes verificables pendientes del turno actual. Usa el `next_cursor` recibido como `cursor` para la página siguiente. |
+| `POST /v1/approvals/{approval_id}/resolve` | `approval.resolve` | Envía el destino, proveedor, versión e identificadores recibidos, `expected_content_hash` y `approve_once` o `deny`. Solo vale para la solicitud mostrada. |
+
+Si la respuesta se pierde, consulta el recibo. Ante `uncertain` o un 404, comprueba el resultado en el PC antes de iniciar otra acción. Conserva los mismos bytes y clave para cualquier reintento. Si la solicitud cambió, venció o se resolvió, actualiza el panel. Cuando el comando no se pueda verificar, cancela la prueba y revísalo localmente. Este auxiliar carece de interfaz para tomar el control del hilo desde el PC.
+
+Los recibos de instrucciones se guardan en `~/.agcia-remote-receipts/` con permisos privados, separados por proyecto y clave pública del dispositivo. Contienen metadatos y huellas. Se limpian al reabrir ese ámbito después de 24 horas desde la última actualización. Para consultarlos tras reiniciar hace falta volver a vincular la misma clave con el mismo proyecto y permiso. Si se borró la clave del teléfono, una nueva no podrá consultarlos. Los acuses de decisiones solo se conservan durante el vínculo.
+
 ## Límites de la prueba
 
-Cada minuto se admiten 60 lecturas y 10 escrituras. Las solicitudes de alta cuentan como escrituras y admiten como máximo 5 intentos por minuto. Los reintentos también cuentan. Los acuses de alta y confirmación se conservan en memoria durante los plazos indicados. No hay recibos duraderos de instrucciones.
+Cada minuto se admiten 60 lecturas y 10 escrituras. Las solicitudes de alta cuentan como escrituras y admiten como máximo 5 intentos por minuto. Los reintentos también cuentan. Los acuses de alta y confirmación se conservan en memoria durante los plazos indicados.
 
-El proceso acepta hasta 16 conexiones HTTP/1 simultáneas, con una petición por conexión. Admite 32 cabeceras, hasta 16 KiB de cabeceras y otros 16 KiB de cuerpo. Hay 3 s para las cabeceras, 3 s para el cuerpo y 10 s en total. El transporte puede cerrar la conexión o devolver un error sin JSON si la petición no llega a la aplicación. La consulta a tmux admite 2 s, 1 MiB de listado y 1024 coincidencias.
+El proceso acepta hasta 16 conexiones HTTP/1 simultáneas, con una petición por conexión. Admite 32 cabeceras, hasta 16 KiB de cabeceras y otros 16 KiB de cuerpo. La ruta de instrucciones admite hasta 64 KiB de JSON para los caracteres escapados. Hay 3 s para las cabeceras, 3 s para el cuerpo y 10 s en total. El transporte puede cerrar la conexión o devolver un error sin JSON si la petición no llega a la aplicación. La consulta a tmux admite 2 s, 1 MiB de listado y 1024 coincidencias.
 
 ## Validar el contrato
 
@@ -115,6 +144,7 @@ Desde WSL con Rust, tmux y Python 3 con `cryptography`, `jsonschema` y `referenc
 cargo test --locked -p agm-remote
 cargo build --locked -p agm-remote
 python3 -B scripts/check_remote_contract.py
+python3 -B scripts/check_remote_actions.py
 python3 -B -m unittest scripts.test_watch_mobile
 ```
 

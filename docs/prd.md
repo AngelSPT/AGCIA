@@ -544,3 +544,22 @@ Mobile ya dispone de una APK piloto S4b (`eeeb16a`). Para preparar S4c, el opera
 ### Verificación
 
 Desde Windows hacia WSL, probar ambos valores de `Host` en el mismo puerto con datos sintéticos. Verificar la espera más allá de 60 s, la emisión única con plazo completo, la cancelación previa, el cierre y las regresiones de 191 y 192. Sin publicar servicios, cambiar instalaciones o red, conectar un teléfono ni ejecutar o modificar Android.
+
+## 13. AGCIA Remote · Acciones de Codex en Desktop
+
+### Historia 194 — Enviar una instrucción y decidir sobre un comando
+
+El operador quiere dirigir una sesión concreta de Codex desde un cliente vinculado, identificar qué comando requiere su permiso y conocer el resultado de cada solicitud.
+
+- **FR-136. Permisos explícitos.** Mantener la lectura por defecto. En el perfil opcional de acciones, el PC muestra y autoriza los permisos solicitados para un proyecto y una clave. Distinguir `instruction.submit` y `approval.resolve`. El cliente confirma los mismos permisos. Comprobar firma, vigencia, revocación, destino y capacidad antes de cada acción. Una vinculación de lectura nunca obtiene acceso a comandos.
+- **FR-137. Instrucciones y recibos.** Admitir hasta 8192 bytes UTF-8 para la sesión, generación y turno vigentes. El cliente puede consultar el recibo tras perder la respuesta. Conservar recibos al menos 24 h y evitar duplicar la acción ante reintentos. Rechazar una clave reutilizada con contenido distinto. Distinguir aceptación HTTP, entrega y fin del turno. Expresar la incertidumbre sin reenviar automáticamente.
+- **FR-138. Decisión de un uso.** Listar las solicitudes estructuradas de ejecución pendientes de Codex con su comando, directorio, alcance, destino, identificadores, huella del contenido y vencimiento. Admitir únicamente `approve_once` o `deny` para la solicitud exacta y vigente. Invalidar la decisión ante cambios, resolución previa, fin de turno o desconexión. Si faltan datos verificables, derivar al PC.
+- **NFR-15. Aislamiento y compatibilidad.** Respetar el contrato HTTP v1 de Mobile y sus límites, la escucha exclusiva en loopback y los flujos de 191–193. Usar Codex App Server por stdio. Excluir pulsaciones simuladas, ejecución directa de comandos y permisos persistentes. Evitar secretos, instrucciones y comandos en registros y errores.
+
+### Supuestos
+
+- **S365.** Desktop gestiona una sesión dedicada de Codex. La APK piloto conserva solo lectura. La validación de acciones usa datos sintéticos y un doble del proveedor en local. La interfaz de acciones del teléfono y su prueba real corresponden a la integración posterior con Mobile.
+
+### Verificación
+
+Comprobar envío único con pérdida de respuesta, consulta de recibo, destino obsoleto, aprobación y denegación, decisiones concurrentes, caducidad, revocación y regresión del piloto. Sin publicar servicios ni modificar o ejecutar Android.

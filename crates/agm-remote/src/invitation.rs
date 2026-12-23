@@ -84,8 +84,9 @@ impl Origin {
 
     pub fn consent(&self, auth: &Protocol) -> String {
         format!(
-            "{CLEAR}{}\npermission=read\nCoteja la huella del cliente, el proyecto y read antes de usar approve ID. En caso de duda, usa revoke o quit.\n",
-            self.destination(auth)
+            "{CLEAR}{}\npermission={}\nCoteja la huella del cliente, el proyecto y los permisos antes de usar approve ID. En caso de duda, usa revoke o quit.\n",
+            self.destination(auth),
+            auth.permissions()
         )
     }
 }

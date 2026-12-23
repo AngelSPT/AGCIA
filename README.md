@@ -24,7 +24,7 @@ Por ejemplo, puedes dejar a Codex revisando un cambio en un proyecto, ejecutar p
 - **Desarrollar para Android.** Abre la paleta con `Ctrl+Shift+P` y busca [Android](docs/manual-usuario.md#desarrollo-android). Comprueba el entorno, inicia un emulador de Windows, compila en modo debug o ejecuta pruebas unitarias. Las herramientas Android son opcionales y se consultan a petición.
 - **Coordinar agentes.** Consulta el historial, reanuda conversaciones compatibles y envía instrucciones a varias sesiones. Las colas y los datos de uso dependen de la integración de cada agente.
 
-La conexión desde un teléfono está en desarrollo. [AGCIA Remote](docs/agcia-remote.md) permite probar en WSL el emparejamiento y la consulta local de sesiones. Se inicia por separado y queda desactivado en la instalación habitual.
+La conexión desde un teléfono está en desarrollo. [AGCIA Remote](docs/agcia-remote.md) permite vincular el piloto Android y consultar sesiones en WSL. El [perfil opcional de Codex](docs/agcia-remote.md#acciones-de-codex-en-desktop) admite instrucciones y decisiones sobre comandos desde un cliente compatible. La APK piloto sigue en modo de lectura. Se inicia por separado y queda desactivado en la instalación habitual.
 
 <details>
 <summary>Ver el editor de Markdown con vista previa en paralelo</summary>

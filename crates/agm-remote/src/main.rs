@@ -1,5 +1,8 @@
 //! S358. Servicio voluntario de WSL. Toda la autorización vive en este proceso.
+mod actions;
+mod codex;
 mod invitation;
+mod journal;
 mod protocol;
 mod tmux;
 
@@ -12,7 +15,7 @@ use hyper::{
 };
 use hyper_util::rt::{TokioIo, TokioTimer};
 use invitation::Origin;
-use protocol::{Decision, Protocol};
+use protocol::{CodexProfile, Decision, Protocol};
 use std::{
     convert::Infallible,
     ffi::OsString,
@@ -31,9 +34,11 @@ use tokio::{
     time::timeout,
 };
 
-const USAGE: &str = "agm-remote --project <ruta absoluta en WSL> [--port 0] [--socket agm] [--origin https://<pc>.<red>.ts.net [--defer-qr]]";
+const USAGE: &str = "agm-remote --project <ruta absoluta en WSL> [--port 0] [--socket agm] [--origin https://<pc>.<red>.ts.net [--defer-qr]] [--codex <binario absoluto>]";
 const READ_TIMEOUT: Duration = Duration::from_secs(3);
 const MAX_BODY: usize = 16 * 1024;
+// Un byte del texto de la instrucción puede ocupar seis bytes con escape JSON.
+const MAX_INSTRUCTION_BODY: usize = MAX_BODY + 8192 * 6;
 const MAX_CONNECTIONS: usize = 16;
 
 struct Options {
@@ -42,12 +47,14 @@ struct Options {
     socket: String,
     origin: Option<Origin>,
     defer_qr: bool,
+    codex: Option<String>,
 }
 
 fn options(mut args: impl Iterator<Item = OsString>) -> Option<Options> {
     let (mut project, mut port, mut socket) = (None, None, None);
     let mut origin = None;
     let mut defer_qr = false;
+    let mut codex = None;
     while let Some(key) = args.next() {
         if key == "--defer-qr" {
             if defer_qr {
@@ -66,6 +73,13 @@ fn options(mut args: impl Iterator<Item = OsString>) -> Option<Options> {
                 project = Some(value);
             }
             "--port" if port.is_none() => port = Some(value.parse().ok()?),
+            "--codex" if codex.is_none() => {
+                let path = Path::new(&value);
+                if !path.is_absolute() || !path.is_file() {
+                    return None;
+                }
+                codex = Some(value);
+            }
             "--origin" if origin.is_none() => origin = Some(Origin::parse(value)?),
             "--socket" if socket.is_none() => {
                 if value.is_empty()
@@ -93,21 +107,22 @@ fn options(mut args: impl Iterator<Item = OsString>) -> Option<Options> {
         socket: socket.unwrap_or_else(|| "agm".into()),
         origin,
         defer_qr,
+        codex,
     })
 }
 
 enum State {
-    Waiting,
+    Waiting(Option<CodexProfile>),
     Active(Box<Protocol>),
     Cancelled,
 }
 
 impl State {
     fn invite(&mut self) -> Option<&mut Protocol> {
-        if !matches!(self, Self::Waiting) {
+        let Self::Waiting(profile) = self else {
             return None;
-        }
-        *self = Self::Active(Box::new(Protocol::new()));
+        };
+        *self = Self::Active(Box::new(Protocol::with_profile(profile.take())));
         self.active()
     }
 
@@ -149,10 +164,18 @@ impl Server {
         if !active_at_accept {
             return protocol::error(&parts.headers, 503);
         }
-        if body.size_hint().lower() > MAX_BODY as u64 {
+        let max = if parts.method == http::Method::POST
+            && parts.uri.path().starts_with("/v1/sessions/")
+            && parts.uri.path().ends_with("/instructions")
+        {
+            MAX_INSTRUCTION_BODY
+        } else {
+            MAX_BODY
+        };
+        if body.size_hint().lower() > max as u64 {
             return protocol::error(&parts.headers, 413);
         }
-        let data = match timeout(READ_TIMEOUT, Limited::new(body, MAX_BODY).collect()).await {
+        let data = match timeout(READ_TIMEOUT, Limited::new(body, max).collect()).await {
             Err(_) => return protocol::error(&parts.headers, 408),
             Ok(Err(e)) if e.is::<LengthLimitError>() => {
                 return protocol::error(&parts.headers, 413)
@@ -176,7 +199,13 @@ impl Server {
                             .origin
                             .as_ref()
                             .map(|o| o.consent(auth))
-                            .unwrap_or_default();
+                            .unwrap_or_else(|| {
+                                if auth.permissions() == "read" {
+                                    String::new()
+                                } else {
+                                    format!("permission={}\n", auth.permissions())
+                                }
+                            });
                         format!("{consent}pending={id} fingerprint={fingerprint}")
                     });
             (decision, pending)
@@ -240,10 +269,26 @@ fn console() -> mpsc::Receiver<String> {
 
 async fn serve(opts: Options) -> io::Result<()> {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, opts.port)).await?;
-    eprintln!("Comprueba la huella, el proyecto y el permiso read antes de aprobar.");
+    eprintln!("Comprueba la huella, el proyecto y todos los permisos antes de aprobar.");
+    if opts.codex.is_some() {
+        eprintln!("instruction.submit permite enviar texto y approval.resolve decidir sobre comandos de Codex.");
+    }
     eprintln!("Usa approve ID para aprobar, revoke para revocar y quit para salir.");
     let addr = listener.local_addr()?;
-    let mut state = State::Waiting;
+    let controls = opts.codex.is_some();
+    let profile = if let Some(binary) = opts.codex {
+        // El hilo debe usar el mismo directorio que el diario aunque se haya
+        // pasado un enlace como proyecto. Conservar la marca original de tmux.
+        let project = Path::new(&opts.project)
+            .canonicalize()?
+            .into_os_string()
+            .into_string()
+            .map_err(|_| io::ErrorKind::InvalidInput)?;
+        Some(CodexProfile { binary, project })
+    } else {
+        None
+    };
+    let mut state = State::Waiting(profile);
     let mut screen = if opts.defer_qr {
         eprintln!("Usa invite para generar el QR una sola vez o revoke para cancelar.");
         opts.origin.as_ref().expect("--origin").defer(addr)?;
@@ -271,17 +316,18 @@ async fn serve(opts: Options) -> io::Result<()> {
     let mut commands = console();
     let interrupt = tokio::signal::ctrl_c();
     tokio::pin!(interrupt);
-    // Revisar también el reloj UTC tras una suspensión, solo mientras se ve el QR.
+    // Tras una suspensión también puede haber caducado el acceso a Codex.
     let mut check = tokio::time::interval(Duration::from_secs(1));
     check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut visible = screen.is_some();
     loop {
         tokio::select! {
-            result = &mut interrupt, if server.origin.is_some() => return result,
-            _ = check.tick(), if visible => {
+            result = &mut interrupt, if server.origin.is_some() || controls => return result,
+            _ = check.tick(), if visible || controls => {
                 let mut state = server.state.lock().unwrap();
-                let auth = state.active().expect("QR visible");
-                if !auth.awaiting_pairing() {
+                let Some(auth) = state.active() else { continue };
+                auth.expire_actions();
+                if !visible || !auth.awaiting_pairing() {
                     visible = false;
                 } else if auth.secret_expired() {
                     visible = false;
@@ -354,6 +400,16 @@ mod tests {
         assert_eq!(defaults.socket, "agm");
         assert_eq!(defaults.port, 0);
         assert!(defaults.origin.is_none());
+        assert!(defaults.codex.is_none());
+        let exe = std::env::current_exe().unwrap();
+        let exe = exe.to_str().unwrap();
+        assert_eq!(
+            parse(&["--project", root, "--codex", exe])
+                .unwrap()
+                .codex
+                .as_deref(),
+            Some(exe)
+        );
         assert!(!defaults.defer_qr);
         let origin = "https://pc.red.ts.net";
         assert!(parse(&["--project", root, "--origin", origin])
@@ -370,6 +426,9 @@ mod tests {
             &["--project", "."],
             &["--project", root, "--host", "0.0.0.0"],
             &["--project", root, "--project", root],
+            &["--project", root, "--codex", "codex"],
+            &["--project", root, "--codex", root],
+            &["--project", root, "--codex", exe, "--codex", exe],
             &["--project", root, "--socket", "../another"],
             &["--project", root, "--port", "65536"],
             &["--project", root, "--origin"],
@@ -394,7 +453,7 @@ mod tests {
 
     #[test]
     fn one_invitation_per_process_and_permanent_cancellation() {
-        let mut state = State::Waiting;
+        let mut state = State::Waiting(None);
         assert!(state.active().is_none());
         assert!(!state.approve("invalid"));
         let deadline = state.invite().unwrap().secret_expires_at();
@@ -404,7 +463,7 @@ mod tests {
         assert!(state.invite().is_none());
         assert!(!state.active().unwrap().awaiting_pairing());
 
-        let mut cancelled = State::Waiting;
+        let mut cancelled = State::Waiting(None);
         cancelled.revoke();
         cancelled.revoke();
         assert!(cancelled.invite().is_none());
@@ -470,7 +529,7 @@ mod tests {
 
     fn waiting_server() -> Arc<Server> {
         Arc::new(Server {
-            state: Mutex::new(State::Waiting),
+            state: Mutex::new(State::Waiting(None)),
             source: tmux::Source::new("test".into(), "/tmp/unused"),
             origin: Origin::parse("https://pc.red.ts.net".into()),
         })

@@ -3,6 +3,7 @@
 use std::collections::{HashSet, VecDeque};
 use std::time::{Duration, Instant};
 
+use crate::actions::Actions;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine};
 use http::{HeaderMap, Method, Request, Response};
 use ring::{digest, hmac, rand, signature};
@@ -18,6 +19,13 @@ const CREATE: &str = "/v1/pairings";
 const SECRET: &str = "x-agcia-pairing-secret";
 const AUTH: &str = "authorization";
 const IDEM: &str = "idempotency-key";
+const SUBMIT: &str = "instruction.submit";
+const RESOLVE: &str = "approval.resolve";
+
+pub struct CodexProfile {
+    pub binary: String,
+    pub project: String,
+}
 
 pub enum Decision {
     Reply(Output),
@@ -64,6 +72,7 @@ impl Deadline {
 
 struct Pairing {
     id: String,
+    permissions: Vec<String>,
     public_key: Vec<u8>,
     challenge: String,
     until: Deadline,
@@ -107,6 +116,8 @@ impl Window {
 }
 
 pub struct Protocol {
+    profile: Option<CodexProfile>,
+    actions: Option<Actions>,
     project_id: String,
     pc_id: String,
     secret: String,
@@ -115,7 +126,7 @@ pub struct Protocol {
     pairing: Option<Pairing>,
     access: Option<Access>,
     revoked: bool,
-    // Acotados por las ventanas, la duración de la clave y tres escrituras.
+    // Acotados por las ventanas de lectura/escritura y la duración de la clave.
     nonces: HashSet<String>,
     receipts: Vec<Receipt>,
     attempts: Window,
@@ -172,13 +183,11 @@ pub fn error(headers: &HeaderMap, status: u16) -> Output {
         503 => "unavailable",
         _ => "invalid_request",
     };
-    reply(
-        headers,
-        status,
-        json!({
-            "error":{"code":code, "message":code, "retryable":matches!(status, 408 | 429 | 503)}
-        }),
-    )
+    reply(headers, status, error_payload(status, code))
+}
+
+fn error_payload(status: u16, code: &str) -> Value {
+    json!({"error":{"code":code, "message":code, "retryable":matches!(status, 408 | 429 | 503)}})
 }
 
 #[derive(PartialEq, Eq, Clone, Copy)]
@@ -188,6 +197,36 @@ enum Operation {
     Revoke,
     Capabilities,
     Snapshot,
+    Action(&'static str),
+}
+
+fn safe_key(key: &str) -> bool {
+    (16..=128).contains(&key.len()) && url_token(key)
+}
+
+fn url_token(text: &str) -> bool {
+    text.bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+}
+
+fn valid_page(query: &str) -> bool {
+    let (mut cursor, mut limit) = (false, false);
+    for part in query.split('&') {
+        match part.split_once('=') {
+            Some(("cursor", value)) if !cursor && value.len() <= 512 && url_token(value) => {
+                cursor = true
+            }
+            Some(("limit", value))
+                if !limit
+                    && value.bytes().all(|b| b.is_ascii_digit())
+                    && matches!(value.parse::<u8>(), Ok(1..=50)) =>
+            {
+                limit = true
+            }
+            _ => return false,
+        }
+    }
+    true
 }
 
 fn route(req: &Input) -> Result<Operation, u16> {
@@ -208,6 +247,26 @@ fn route(req: &Input) -> Result<Operation, u16> {
         }
         (&Method::GET, "/v1/capabilities") => Ok(Operation::Capabilities),
         (&Method::GET, "/v1/snapshot") => Ok(Operation::Snapshot),
+        (&Method::GET, "/v1/approvals") => Ok(Operation::Action(RESOLVE)),
+        (&Method::GET, _) if path.strip_prefix("/v1/receipts/").is_some_and(safe_key) => {
+            Ok(Operation::Action(SUBMIT))
+        }
+        (&Method::POST, _)
+            if path
+                .strip_prefix("/v1/sessions/")
+                .and_then(|s| s.strip_suffix("/instructions"))
+                .is_some_and(segment) =>
+        {
+            Ok(Operation::Action(SUBMIT))
+        }
+        (&Method::POST, _)
+            if path
+                .strip_prefix("/v1/approvals/")
+                .and_then(|s| s.strip_suffix("/resolve"))
+                .is_some_and(segment) =>
+        {
+            Ok(Operation::Action(RESOLVE))
+        }
         _ if path.starts_with("/v1/") => Err(422),
         _ => Err(404),
     }
@@ -221,8 +280,15 @@ fn verify(key: &[u8], message: &str, signature: &str) -> Result<(), u16> {
 }
 
 impl Protocol {
+    #[cfg(test)]
     pub fn new() -> Self {
+        Self::with_profile(None)
+    }
+
+    pub fn with_profile(profile: Option<CodexProfile>) -> Self {
         Self {
+            profile,
+            actions: None,
             project_id: random_id(),
             pc_id: random_id(),
             secret: random_id(),
@@ -270,6 +336,21 @@ impl Protocol {
             .then(|| (p.id.clone(), hash(&p.public_key)))
     }
 
+    pub fn permissions(&self) -> String {
+        self.pairing
+            .as_ref()
+            .map_or_else(|| "read".to_string(), |p| p.permissions.join(","))
+    }
+
+    pub fn expire_actions(&mut self) {
+        if self.actions.is_some() && self.access.as_ref().is_none_or(|a| a.until.expired()) {
+            self.revoke();
+        } else if let Some(actions) = self.actions.as_mut() {
+            // Persistir el fin de turno aunque el teléfono haya dejado de consultar.
+            actions.refresh();
+        }
+    }
+
     pub fn approve(&mut self, id: &str) -> bool {
         let Some(p) = &mut self.pairing else {
             return false;
@@ -283,6 +364,7 @@ impl Protocol {
 
     pub fn revoke(&mut self) {
         self.revoked = true;
+        self.actions = None;
         self.secret.clear();
         self.receipts.retain(|r| r.method == Method::DELETE);
     }
@@ -348,7 +430,10 @@ impl Protocol {
                 }
                 Ok("")
             }
-            Operation::Revoke | Operation::Capabilities | Operation::Snapshot
+            Operation::Revoke
+            | Operation::Capabilities
+            | Operation::Snapshot
+            | Operation::Action(_)
                 if !headers.contains_key(SECRET) =>
             {
                 self.bearer(headers)
@@ -359,11 +444,21 @@ impl Protocol {
 
     fn dispatch(&mut self, req: &Input) -> Result<Decision, u16> {
         let op = route(req)?;
+        if matches!(op, Operation::Action(_)) && self.profile.is_none() {
+            return Err(422);
+        }
         let headers = req.headers();
-        let path = req.uri().path();
-        if req.uri().query().is_some() || req.uri().scheme().is_some() {
+        let uri = req.uri();
+        if uri.scheme().is_some()
+            || uri.authority().is_some()
+            || uri
+                .query()
+                .is_some_and(|q| uri.path() != "/v1/approvals" || !valid_page(q))
+        {
             return Err(400);
         }
+        // Firmar también el cursor y el límite con los bytes recibidos.
+        let path = uri.path_and_query().ok_or(400u16)?.as_str();
         let request_id = identifier(headers, "x-request-id").ok_or(400u16)?;
         let key = if req.method() == Method::GET {
             if headers.contains_key(IDEM) {
@@ -371,7 +466,11 @@ impl Protocol {
             }
             ""
         } else {
-            identifier(headers, IDEM).ok_or(400u16)?
+            let key = identifier(headers, IDEM).ok_or(400u16)?;
+            if matches!(op, Operation::Action(_)) && !safe_key(key) {
+                return Err(400);
+            }
+            key
         };
         if req.method() == Method::POST
             && !single(headers, "content-type").is_some_and(|s| {
@@ -410,6 +509,12 @@ impl Protocol {
         if !self.nonces.insert(nonce.to_owned()) {
             return Err(401);
         }
+        if let Operation::Action(permission) = op {
+            let pairing = self.pairing.as_ref().ok_or(401u16)?;
+            if !pairing.permissions.iter().any(|p| p == permission) {
+                return Err(403);
+            }
+        }
 
         if let Some(receipt) = self.receipts.iter().find(|r| r.key == key) {
             if receipt.method != *req.method()
@@ -445,9 +550,38 @@ impl Protocol {
                 self.revoke();
                 (200, ack)
             }
-            Operation::Snapshot => return Ok(Decision::Snapshot),
+            Operation::Snapshot => {
+                let Some(actions) = self.actions.as_mut() else {
+                    return Ok(Decision::Snapshot);
+                };
+                let snapshot = actions.snapshot()?;
+                self.bearer(headers)?;
+                return Ok(Decision::Reply(reply(headers, 200, snapshot)));
+            }
             Operation::Capabilities => {
-                return Ok(Decision::Reply(reply(headers, 200, capabilities())))
+                let mut caps = capabilities();
+                if let Some(actions) = self.actions.as_mut() {
+                    actions.capabilities(&mut caps);
+                    self.bearer(headers)?;
+                }
+                return Ok(Decision::Reply(reply(headers, 200, caps)));
+            }
+            Operation::Action(_) => {
+                self.bearer(headers)?;
+                // El mutex impide una revocación concurrente. El reloj, en cambio,
+                // puede vencer durante la lectura de eventos o la reserva en disco.
+                let until = self.access.as_ref().ok_or(401u16)?.until;
+                let actions = self.actions.as_mut().ok_or(403u16)?;
+                let (status, payload) = match actions.request(req, key, || !until.expired()) {
+                    Ok(result) => result,
+                    Err((status, code)) => (status, error_payload(status, code)),
+                };
+                self.bearer(headers)?;
+                // Una escritura con resultado incierto no debe volver al proveedor.
+                if req.method() == Method::GET || (status >= 400 && status != 503) {
+                    return Ok(Decision::Reply(reply(headers, status, payload)));
+                }
+                (status, payload)
             }
         };
         self.receipts.push(Receipt {
@@ -465,8 +599,15 @@ impl Protocol {
         if !(1..=100).contains(&body.device_label.chars().count()) {
             return Err(400);
         }
+        let permissions = body.requested_permissions;
         if body.requested_project_ids != [self.project_id.as_str()]
-            || body.requested_permissions != ["read"]
+            || !permissions.iter().any(|p| p == "read")
+            || permissions.len() > 3
+            || permissions.iter().enumerate().any(|(i, p)| {
+                permissions[..i].contains(p)
+                    || (p != "read"
+                        && (self.profile.is_none() || !matches!(p.as_str(), SUBMIT | RESOLVE)))
+            })
         {
             return Err(403);
         }
@@ -475,6 +616,7 @@ impl Protocol {
         }
         let p = Pairing {
             id: random_id(),
+            permissions,
             public_key,
             challenge: random_id(),
             until: Deadline::after(MINUTE),
@@ -495,7 +637,7 @@ impl Protocol {
         }
         let body: Confirm = serde_json::from_slice(req.body()).map_err(|_| 400u16)?;
         if body.device_public_key != B64.encode(&p.public_key)
-            || body.permissions_acknowledged != ["read"]
+            || body.permissions_acknowledged != p.permissions
         {
             return Err(403);
         }
@@ -506,6 +648,21 @@ impl Protocol {
         if p.until.expired() {
             return Err(410);
         }
+        if p.permissions.len() > 1 {
+            let profile = self.profile.as_ref().ok_or(403u16)?;
+            let actions = Actions::start(
+                &profile.binary,
+                &profile.project,
+                &self.pc_id,
+                &self.project_id,
+                &p.public_key,
+                &p.permissions,
+            )?;
+            if p.until.expired() {
+                return Err(410);
+            }
+            self.actions = Some(actions);
+        }
         let token = random_id();
         let access = Access {
             token_tag: hmac::sign(&self.local_key, token.as_bytes()),
@@ -514,7 +671,7 @@ impl Protocol {
         };
         let payload = json!({
             "device_id":access.device_id, "access_token":token, "expires_at":timestamp(access.until.utc),
-            "granted_permissions":["read"], "granted_project_ids":[self.project_id]
+            "granted_permissions":p.permissions, "granted_project_ids":[self.project_id]
         });
         self.access = Some(access);
         Ok(payload)
@@ -623,6 +780,8 @@ mod tests {
                 builder = builder.header("Content-Type", "application/json; charset=utf-8");
                 if path == CREATE {
                     builder = builder.header(SECRET, credential);
+                } else if !credential.is_empty() {
+                    builder = builder.header(AUTH, format!("Bearer {credential}"));
                 }
             } else {
                 builder = builder.header(AUTH, format!("Bearer {credential}"));
@@ -740,6 +899,94 @@ mod tests {
     }
 
     #[test]
+    fn codex_opt_in_never_upgrades_a_read_grant_and_queries_are_signed() {
+        let mut p = Protocol::with_profile(Some(CodexProfile {
+            binary: "/does-not-exist".into(),
+            project: "/tmp".into(),
+        }));
+        let c = Client::new();
+        let (_, _, grant) = c.grant(&mut p);
+        assert_eq!(grant["granted_permissions"], json!(["read"]));
+        assert!(p.actions.is_none());
+        let token = grant["access_token"].as_str().unwrap();
+        let get = |path: &str| c.request(path, "", "", token);
+        let caps = check(&mut p, &get("/v1/capabilities"), 200);
+        assert_eq!(caps["capabilities"].as_object().unwrap().len(), 5);
+        let mut altered = get("/v1/approvals?cursor=&limit=50");
+        *altered.uri_mut() = "/v1/approvals?cursor=&limit=49".parse().unwrap();
+        check(&mut p, &altered, 401);
+        for path in [
+            "/v1/approvals",
+            "/v1/approvals?cursor=&limit=50",
+            "/v1/approvals?limit=1&cursor=abcdef",
+            "/v1/receipts/1234567890123456",
+        ] {
+            check(&mut p, &get(path), 403);
+        }
+        for path in ["/v1/sessions/x/instructions", "/v1/approvals/x/resolve"] {
+            let post = |key| c.request(path, key, "{}", token);
+            check(&mut p, &post("short"), 400);
+            check(&mut p, &post("123456789012345/"), 400);
+            check(&mut p, &post("1234567890123456"), 403);
+        }
+        for bad in [
+            "",
+            "limit=0",
+            "limit=51",
+            "limit=2&limit=1",
+            "cursor=foo&cursor=",
+            "extra=3",
+            "cursor=../",
+        ] {
+            check(&mut p, &get(&format!("/v1/approvals?{bad}")), 400);
+        }
+    }
+
+    #[test]
+    fn consent_binds_unique_known_scopes_and_cannot_be_widened() {
+        let mut p = Protocol::with_profile(Some(CodexProfile {
+            binary: "/does-not-exist".into(),
+            project: "/tmp".into(),
+        }));
+        let c = Client::new();
+        let mut body = c.body(&p);
+        for scopes in [
+            json!([]),
+            json!([SUBMIT]),
+            json!(["read", RESOLVE, RESOLVE]),
+            json!(["read", "command.run"]),
+        ] {
+            body["requested_permissions"] = scopes;
+            let req = c.request(CREATE, "alta", &body.to_string(), p.secret());
+            check(&mut p, &req, 403);
+        }
+        body["requested_permissions"] = json!(["read", SUBMIT]);
+        let req = c.request(CREATE, "alta", &body.to_string(), p.secret());
+        let grant = check(&mut p, &req, 201);
+        assert_eq!(p.permissions(), "read,instruction.submit");
+        let id = p.pending().unwrap().0;
+        assert!(p.approve(&id));
+        let path = format!("{CREATE}/{id}/confirm");
+        for scopes in [
+            json!(["read"]),
+            json!(["read", RESOLVE]),
+            json!(["read", SUBMIT, RESOLVE]),
+        ] {
+            let confirm = json!({
+                "permissions_acknowledged":scopes,
+                "device_public_key":body["device_public_key"],
+                "proof":c.sign(grant["challenge"].as_str().unwrap())
+            });
+            check(
+                &mut p,
+                &c.request(&path, "conf", &confirm.to_string(), ""),
+                403,
+            );
+            assert!(p.access.is_none() && p.actions.is_none());
+        }
+    }
+
+    #[test]
     fn retries_keep_expiration_and_require_new_nonces_with_identical_bytes() {
         let mut p = Protocol::new();
         let c = Client::new();
@@ -826,7 +1073,7 @@ mod tests {
         let c = Client::new();
         let (_, _, grant) = c.grant(&mut p);
         let token = grant["access_token"].as_str().unwrap();
-        let get = |path| c.request(path, "", "", token);
+        let get = |path: &str| c.request(path, "", "", token);
         let read = get("/v1/snapshot");
         check(&mut Protocol::new(), &read, 401);
         check(

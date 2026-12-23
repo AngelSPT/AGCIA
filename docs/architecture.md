@@ -982,3 +982,23 @@ Al aceptar cada conexión, antes de delegarla, fijar si ya estaba activa (una pe
 ### 23.2 Ensayo Windows → WSL (S363, S364)
 
 Con proyecto y nombre sintéticos, arrancar en una PTY de WSL. Desde Windows usar `curl.exe -q --noproxy "*" --max-redirs 0` hacia `http://127.0.0.1:<puerto>/v1/capabilities`, con un margen breve para que se establezca el reenvío NAT. Verificar 403 y 503 en el mismo puerto variando `Host`, correlacionar cada `request_id` y comprobar `no-store`. Tras más de 60 s de espera, emitir desde la PTY y comprobar el plazo completo en el laboratorio de §22.3. Cubrir también una petición parcial durante la transición, la emisión única, la cancelación previa y el cierre. El ensayo solo verifica el puerto y el filtro de nombre. Quedan pendientes la red privada y el teléfono de S4c.
+
+## 24. Historia 194 · Acciones de Codex en Desktop (PRD §13)
+
+### 24.1 Sesión y capacidades (FR-136, NFR-15)
+
+El operador habilita el perfil con `--codex <binario absoluto>`. Conservar los flujos de §§21–23 y la escucha en loopback. Las sesiones de tmux mantienen solo lectura. Para actuar, el PC coteja clave y proyecto y aprueba expresamente el conjunto solicitado. La confirmación debe coincidir. Exigir `instruction.submit` para envíos y recibos, y `approval.resolve` para consultar y decidir sobre comandos. Anunciar únicamente capacidades concedidas y disponibles. Revalidar firma, vigencia, revocación y destino antes de despachar.
+
+Verificar Codex CLI 0.180.0 y usar [App Server](https://developers.openai.com/codex/app-server/) por stdio con JSON por líneas, límites de tamaño y tiempo y cierre del hijo. Tras `initialize` e `initialized`, abrir con `thread/start` un hilo efímero dedicado al directorio del proyecto con `sandbox=read-only` y `approvalPolicy=on-request`. Conservar el ID del hilo y correlacionar respuestas y eventos. Ante versión incompatible o desconexión, bloquear acciones. Nunca enviar teclas ni ejecutar comandos del móvil en un intérprete.
+
+### 24.2 Envío y recuperación (FR-137)
+
+En `POST /v1/sessions/{session_id}/instructions`, validar los 8192 bytes UTF-8, la coincidencia de las claves de idempotencia de cabecera y cuerpo y el destino completo del snapshot (PC, proyecto, proveedor, sesión, generación y turno). Serializar la reserva de la clave antes de emitir `turn/start` con entrada de texto. Un destino obsoleto o la reutilización con otro contenido devuelve 409. Una repetición idéntica recupera el recibo sin repetir el efecto.
+
+Guardar los recibos al menos 24 h en almacenamiento privado por proyecto y clave del dispositivo. Conservar metadatos y huella, sin texto, comandos ni credenciales. Tras pérdida de respuesta, consultar `GET /v1/receipts/{receipt_id}` con la misma clave como ID. Un 202 acredita aceptación. Distinguir entrega confirmada y `turn/completed` del turno correspondiente. Ante interrupción sin evidencia suficiente indicar `uncertain` y evitar el reenvío automático.
+
+### 24.3 Decisión única (FR-138, S365)
+
+En `GET /v1/approvals` incluir solo solicitudes `item/commandExecution/requestApproval` verificables del hilo y turno activos. Vincular el ID JSON-RPC original, elemento, destino, versión, comando, directorio, motivo, alcance y vencimiento a una huella SHA-256. Derivar al PC las solicitudes incompletas o de otro alcance. En `POST /v1/approvals/{approval_id}/resolve`, contrastar identificadores, destino, huella y vigencia y consumir la petición de forma atómica. Traducir únicamente `approve_once` a `accept` y `deny` a `decline`. Invalidar ante `serverRequest/resolved`, fin del turno, desconexión, caducidad o revocación. Rechazar decisiones incompatibles o repetidas con otra clave.
+
+Verificar con un doble por stdio y cliente firmado en loopback. Cubrir pérdida de respuesta, reinicio, carreras, cambios de destino, vencimiento, revocación y regresión de lectura. Sin red externa, APK ni proyectos reales.
