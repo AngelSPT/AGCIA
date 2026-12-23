@@ -5,9 +5,19 @@ mod desktop;
 mod invitation;
 mod journal;
 mod protocol;
+mod store;
 mod tmux;
 
 pub use desktop::desktop;
+
+/// Retira la inscripción de este usuario de WSL sin abrir puertos ni iniciar Codex.
+pub fn forget_remote() -> std::process::ExitCode {
+    if store::Store::forget().is_ok() {
+        std::process::ExitCode::SUCCESS
+    } else {
+        std::process::ExitCode::FAILURE
+    }
+}
 
 use agm_proto::remote::Event;
 use desktop::{End, Session};
@@ -213,6 +223,7 @@ impl Server {
             };
             let before = auth.pending();
             let linked = auth.linked();
+            let was_watching = auth.watch_seconds() > 0;
             let decision = auth.handle(&request);
             let pending = auth.pending().filter(|p| Some(p) != before.as_ref());
             if let Some(desktop) = &self.desktop {
@@ -225,9 +236,22 @@ impl Server {
                             permissions: auth.permissions(),
                             seconds: protocol::PAIRING_SECONDS,
                         })
-                    } else if !linked && auth.linked() {
+                    } else if status.is_success() && request.uri().path() == "/v1/trust/enroll" {
+                        auth.remembered()
+                    } else if auth.linked()
+                        && (!linked
+                            || (status.is_success() && request.uri().path() == "/v1/trust/resume"))
+                    {
                         Some(Event::Linked {
-                            seconds: protocol::ACCESS_SECONDS,
+                            seconds: auth.access_seconds(),
+                        })
+                    } else if was_watching != (auth.watch_seconds() > 0)
+                        || (status.is_success()
+                            && request.uri().path() == "/v1/watch"
+                            && request.method() == http::Method::POST)
+                    {
+                        Some(Event::Watching {
+                            seconds: auth.watch_seconds(),
                         })
                     } else {
                         None

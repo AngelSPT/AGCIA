@@ -148,16 +148,27 @@ fn query(args: &[&str]) -> Result<Value, String> {
     let bytes = rx
         .recv_timeout(Duration::from_secs(5))
         .map_err(|_| TS_ERROR)?;
-    while Instant::now() < deadline {
-        if let Some(status) = process.child.try_wait().map_err(|_| TS_ERROR)? {
-            if !status.success() {
-                return Err(TS_ERROR.into());
-            }
-            return serde_json::from_slice(&bytes).map_err(|_| TS_ERROR.into());
-        }
-        thread::sleep(Duration::from_millis(15));
-    }
-    Err(TS_ERROR.into())
+    process.wait_success(deadline, TS_ERROR)?;
+    serde_json::from_slice(&bytes).map_err(|_| TS_ERROR.into())
+}
+
+pub(super) fn forget(distro: &str) -> Result<(), String> {
+    const ERROR: &str =
+        "No se confirmó la baja. Detén Remote, actualiza el ayudante de WSL y vuelve a intentarlo.";
+    let mut cmd = forget_command(distro);
+    let mut process = Process::spawn(cmd.stdin(Stdio::null()).stdout(Stdio::null()), ERROR)?;
+    process.wait_success(Instant::now() + Duration::from_secs(10), ERROR)
+}
+
+pub(super) fn forget_command(distro: &str) -> Command {
+    crate::wsl::exec_command(
+        distro,
+        &[
+            "/bin/sh",
+            "-c",
+            r#"exec "$HOME/.local/bin/agm-helper" --forget-remote"#,
+        ],
+    )
 }
 
 // Si Windows cierra Desktop sin ejecutar destructores, el cierre del último
@@ -191,6 +202,16 @@ struct Process {
 }
 
 impl Process {
+    fn wait_success(&mut self, deadline: Instant, msg: &str) -> Result<(), String> {
+        while Instant::now() < deadline {
+            if let Some(status) = self.child.try_wait().map_err(|_| msg)? {
+                return status.success().then_some(()).ok_or_else(|| msg.into());
+            }
+            thread::sleep(Duration::from_millis(15));
+        }
+        Err(msg.into())
+    }
+
     fn spawn(cmd: &mut Command, msg: &str) -> Result<Self, String> {
         #[allow(unused_mut)]
         let mut child = cmd.stderr(Stdio::null()).spawn().map_err(|_| msg)?;
@@ -299,7 +320,7 @@ impl Children {
 impl Drop for Children {
     fn drop(&mut self) {
         self.route.take();
-        self.input.take(); // EOF en WSL revoca y cierra el hilo dedicado.
+        self.input.take(); // EOF cierra el hilo y las sesiones, conservando la inscripción.
         for _ in 0..25 {
             if !matches!(self.helper.child.try_wait(), Ok(None)) {
                 break;
@@ -376,6 +397,7 @@ mod windows_tests {
             submit: false,
             decide: false,
             share_answer: false,
+            remember_peer: None,
         };
         let mut children = Children::open(cmd, &start).unwrap();
         let Event::Ready { port } = children

@@ -13,6 +13,11 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 
+mod trust;
+mod watch;
+use trust::Trust;
+use watch::Watch;
+
 type Input = Request<Vec<u8>>;
 type Output = Response<Vec<u8>>;
 pub const PAIRING_SECONDS: u32 = 60;
@@ -67,6 +72,25 @@ struct Deadline {
 }
 
 impl Deadline {
+    fn remaining(self) -> u32 {
+        let time = self
+            .monotonic
+            .saturating_duration_since(Instant::now())
+            .min(
+                (self.utc - OffsetDateTime::now_utc())
+                    .max(time::Duration::ZERO)
+                    .unsigned_abs(),
+            );
+        time.as_secs_f64().ceil() as u32
+    }
+
+    fn capped(self, max: Self) -> Self {
+        Self {
+            monotonic: self.monotonic.min(max.monotonic),
+            utc: self.utc.min(max.utc),
+        }
+    }
+
     fn after(ttl: Duration) -> Self {
         Self {
             monotonic: Instant::now() + ttl,
@@ -125,6 +149,8 @@ impl Window {
 }
 
 pub struct Protocol {
+    trust: Option<Trust>,
+    watch: Option<Watch>,
     profile: Option<CodexProfile>,
     actions: Option<Actions>,
     project_id: String,
@@ -201,6 +227,10 @@ fn error_payload(status: u16, code: &str) -> Value {
 
 #[derive(PartialEq, Eq, Clone, Copy)]
 enum Operation {
+    Enroll,
+    Reconnect,
+    StartWatch,
+    Watch,
     Create,
     Confirm,
     Revoke,
@@ -242,6 +272,10 @@ fn route(req: &Input) -> Result<Operation, u16> {
     let path = req.uri().path();
     let segment = |id: &str| !id.is_empty() && !id.contains('/');
     match (req.method(), path) {
+        (&Method::POST, "/v1/trust/enroll") => Ok(Operation::Enroll),
+        (&Method::POST, "/v1/trust/challenge" | "/v1/trust/resume") => Ok(Operation::Reconnect),
+        (&Method::POST, "/v1/watch") => Ok(Operation::StartWatch),
+        (&Method::GET | &Method::DELETE, "/v1/watch") => Ok(Operation::Watch),
         (&Method::POST, CREATE) => Ok(Operation::Create),
         (&Method::POST, _)
             if path
@@ -320,6 +354,8 @@ impl Protocol {
 
     pub fn with_profile(profile: Option<CodexProfile>) -> Self {
         Self {
+            trust: None,
+            watch: None,
             profile,
             actions: None,
             project_id: random_id(),
@@ -371,7 +407,49 @@ impl Protocol {
         self.access.is_some() && !self.revoked
     }
 
+    pub(crate) fn enable_trust(&mut self, store: crate::store::Store, origin: String) {
+        self.trust = Some(Trust::new(store, origin));
+    }
+
+    pub(crate) fn allow_remember(&mut self, origin: &str, peer: &str) -> Result<(), u16> {
+        let profile = self.profile.as_ref().filter(|p| p.submit).ok_or(403u16)?;
+        let store = crate::store::Store::open(&profile.project, origin, peer)?;
+        self.enable_trust(store, origin.to_owned());
+        Ok(())
+    }
+
+    fn trust_deadline(&self) -> Option<Deadline> {
+        self.trust.as_ref()?.until
+    }
+
+    pub(crate) fn remembered(&self) -> Option<agm_proto::remote::Event> {
+        let seconds = self.trust_deadline()?.remaining();
+        let device = hash(&self.pairing.as_ref()?.public_key);
+        Some(agm_proto::remote::Event::Remembered {
+            device,
+            permissions: self.permissions(),
+            seconds,
+        })
+    }
+
+    pub(crate) fn access_seconds(&self) -> u32 {
+        self.access.as_ref().map_or(0, |a| a.until.remaining())
+    }
+
+    pub(crate) fn forget(&mut self) -> Result<(), u16> {
+        if let Some(trust) = &self.trust {
+            if trust.record.is_some() {
+                trust.store.clear()?;
+            }
+        }
+        self.revoke();
+        Ok(())
+    }
+
     pub fn expired(&self) -> bool {
+        if let Some(until) = self.trust_deadline() {
+            return until.expired();
+        }
         let deadline = if let Some(access) = &self.access {
             access.until
         } else if let Some(pairing) = &self.pairing {
@@ -399,6 +477,21 @@ impl Protocol {
     }
 
     pub fn expire_actions(&mut self) {
+        if let Some(until) = self.trust_deadline() {
+            if until.expired() {
+                self.revoke();
+                return;
+            }
+            if self.access.as_ref().is_some_and(|a| a.until.expired()) {
+                self.access = None;
+                self.receipts.clear();
+            }
+            if let Some(actions) = &mut self.actions {
+                actions.refresh();
+            }
+            self.prune_watch();
+            return;
+        }
         if self.actions.is_some() && self.access.as_ref().is_none_or(|a| a.until.expired()) {
             self.revoke();
         } else if let Some(actions) = self.actions.as_mut() {
@@ -420,6 +513,7 @@ impl Protocol {
 
     pub fn revoke(&mut self) {
         self.revoked = true;
+        self.watch = None;
         self.actions = None;
         self.secret.clear();
         self.receipts.retain(|r| r.method == Method::DELETE);
@@ -466,6 +560,14 @@ impl Protocol {
             return Err(401);
         }
         match op {
+            Operation::Reconnect
+                if !headers.contains_key(SECRET)
+                    && !headers.contains_key(AUTH)
+                    && self.trust_deadline().is_some() =>
+            {
+                Ok("")
+            }
+            Operation::Watch if !headers.contains_key(SECRET) => self.watch_token(headers),
             Operation::Create if !headers.contains_key(AUTH) => {
                 let secret = single(headers, SECRET).ok_or(401u16)?;
                 let expected = hmac::sign(&self.local_key, self.secret.as_bytes());
@@ -486,7 +588,9 @@ impl Protocol {
                 }
                 Ok("")
             }
-            Operation::Revoke
+            Operation::Enroll
+            | Operation::StartWatch
+            | Operation::Revoke
             | Operation::Capabilities
             | Operation::Snapshot
             | Operation::Action(_)
@@ -500,6 +604,22 @@ impl Protocol {
 
     fn dispatch(&mut self, req: &Input) -> Result<Decision, u16> {
         let op = route(req)?;
+        if self.trust_deadline().is_some() {
+            if matches!(
+                op,
+                Operation::Create | Operation::Confirm | Operation::Enroll
+            ) {
+                return Err(403);
+            }
+            if self.expired() || !self.trust.as_ref().is_some_and(|t| t.store.valid()) {
+                return Err(410);
+            }
+        } else if matches!(
+            op,
+            Operation::Watch | Operation::StartWatch | Operation::Reconnect
+        ) {
+            return Err(403);
+        }
         if matches!(op, Operation::Action(_)) && self.profile.is_none() {
             return Err(422);
         }
@@ -523,7 +643,15 @@ impl Protocol {
             ""
         } else {
             let key = identifier(headers, IDEM).ok_or(400u16)?;
-            if matches!(op, Operation::Action(_)) && !safe_key(key) {
+            if matches!(
+                op,
+                Operation::Action(_)
+                    | Operation::Watch
+                    | Operation::StartWatch
+                    | Operation::Reconnect
+                    | Operation::Enroll
+            ) && !safe_key(key)
+            {
                 return Err(400);
             }
             key
@@ -552,7 +680,11 @@ impl Protocol {
         );
         // En el primer intercambio la única clave disponible está en el JSON.
         // Desde entonces toda escritura, incluidos los reintentos, usa la clave vinculada.
-        let creation = if self.pairing.is_none() {
+        let creation = if op == Operation::Watch {
+            let watch = self.watch.as_ref().ok_or(401u16)?;
+            verify(&watch.key, &signed, signature)?;
+            None
+        } else if self.pairing.is_none() {
             let body: Create = serde_json::from_slice(req.body()).map_err(|_| 400u16)?;
             let public_key = B64.decode(&body.device_public_key).map_err(|_| 400u16)?;
             verify(&public_key, &signed, signature)?;
@@ -572,6 +704,21 @@ impl Protocol {
             }
         }
 
+        // Las credenciales auxiliares nunca pueden recuperar un recibo interactivo.
+        if matches!(
+            op,
+            Operation::Watch | Operation::StartWatch | Operation::Reconnect | Operation::Enroll
+        ) {
+            if req.method() != Method::POST && !req.body().is_empty() {
+                return Err(400);
+            }
+            let payload = if matches!(op, Operation::Watch | Operation::StartWatch) {
+                self.watch_request(req)?
+            } else {
+                self.trusted_request(req)?
+            };
+            return Ok(Decision::Reply(reply(headers, 200, payload)));
+        }
         if let Some(receipt) = self.receipts.iter().find(|r| r.key == key) {
             if receipt.method != *req.method()
                 || receipt.path != path
@@ -592,6 +739,9 @@ impl Protocol {
             return Err(400);
         }
         let (status, payload) = match op {
+            Operation::Watch | Operation::StartWatch | Operation::Reconnect | Operation::Enroll => {
+                unreachable!()
+            }
             Operation::Create => {
                 let (body, public_key) = creation.ok_or(401u16)?;
                 (201, self.create(body, public_key)?)
@@ -603,7 +753,7 @@ impl Protocol {
                     return Err(403);
                 }
                 let ack = json!({"device_id":access.device_id,"revoked":true,"revoked_at":timestamp(OffsetDateTime::now_utc())});
-                self.revoke();
+                self.forget()?;
                 (200, ack)
             }
             Operation::Snapshot => {
@@ -616,6 +766,19 @@ impl Protocol {
             }
             Operation::Capabilities => {
                 let mut caps = capabilities();
+                if self.trust.is_some()
+                    && self
+                        .pairing
+                        .as_ref()
+                        .is_some_and(|p| p.permissions.iter().any(|s| s == SUBMIT))
+                {
+                    caps["capabilities"]["trust.enroll"] =
+                        json!({"supported":self.trust_deadline().is_none()});
+                    caps["capabilities"]["trust.resume"] =
+                        json!({"supported":self.trust_deadline().is_some()});
+                    caps["capabilities"]["turn.watch"] =
+                        json!({"supported":self.trust_deadline().is_some()});
+                }
                 if let Some(actions) = self.actions.as_mut() {
                     actions.capabilities(&mut caps);
                     self.bearer(headers)?;
@@ -638,6 +801,7 @@ impl Protocol {
                     Ok(result) => result,
                     Err((status, code)) => (status, error_payload(status, code)),
                 };
+                self.prune_watch();
                 self.bearer(headers)?;
                 // Una escritura con resultado incierto no debe volver al proveedor.
                 if req.method() == Method::GET || (status >= 400 && status != 503) {
@@ -730,18 +894,25 @@ impl Protocol {
             }
             self.actions = Some(actions);
         }
+        Ok(self.issue_access(Deadline::after(ACCESS)))
+    }
+
+    fn issue_access(&mut self, until: Deadline) -> Value {
+        let p = self.pairing.as_ref().expect("vínculo verificado");
         let token = random_id();
         let access = Access {
             token_tag: hmac::sign(&self.local_key, token.as_bytes()),
             device_id: random_id(),
-            until: Deadline::after(ACCESS),
+            until: self
+                .trust_deadline()
+                .map_or(until, |limit| until.capped(limit)),
         };
         let payload = json!({
             "device_id":access.device_id, "access_token":token, "expires_at":timestamp(access.until.utc),
             "granted_permissions":p.permissions, "granted_project_ids":[self.project_id]
         });
         self.access = Some(access);
-        Ok(payload)
+        payload
     }
 
     /// Solo para la misma solicitud que devolvió Decision::Snapshot. Revalidar

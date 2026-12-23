@@ -14,12 +14,16 @@ pub struct Start {
     // La versión 196 rechaza campos desconocidos. Solo enviar el nuevo con consentimiento.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub share_answer: bool,
+    /// ID del par de Tailscale seleccionado, solo tras autorizar la inscripción en el PC.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remember_peer: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "cmd", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Control {
     Invite,
+    Resume,
     Approve { id: String },
     Revoke,
     Stop,
@@ -59,6 +63,15 @@ pub enum Event {
     Linked {
         seconds: u32,
     },
+    Remembered {
+        device: String,
+        permissions: String,
+        seconds: u32,
+    },
+    Dormant,
+    Watching {
+        seconds: u32,
+    },
     Activity {
         action: Activity,
     },
@@ -80,6 +93,7 @@ mod tests {
         });
         let mut start: Start = serde_json::from_value(legacy.clone()).unwrap();
         assert!(!start.share_answer);
+        assert!(start.remember_peer.is_none());
         assert_eq!(serde_json::to_value(&start).unwrap(), legacy);
         start.share_answer = true;
         let enabled = serde_json::to_value(&start).unwrap();
@@ -89,5 +103,31 @@ mod tests {
                 .unwrap()
                 .share_answer
         );
+        start.remember_peer = Some("phone-1".into());
+        assert_eq!(
+            serde_json::to_value(start).unwrap()["remember_peer"],
+            "phone-1"
+        );
+    }
+
+    #[test]
+    fn reconexion_y_seguimiento_sin_contenido() {
+        assert_eq!(
+            serde_json::to_value(Control::Resume).unwrap(),
+            json!({"cmd":"resume"})
+        );
+        for data in [
+            json!({"event":"remembered","device":"key","permissions":"read,instruction.submit","seconds":28800}),
+            json!({"event":"dormant"}),
+            json!({"event":"watching","seconds":7200}),
+            json!({"event":"watching","seconds":0}),
+        ] {
+            let event: Event = serde_json::from_value(data.clone()).unwrap();
+            assert_eq!(serde_json::to_value(event).unwrap(), data);
+        }
+        assert!(serde_json::from_value::<Event>(
+            json!({"event":"watching","seconds":5,"answer":"extra"})
+        )
+        .is_err());
     }
 }

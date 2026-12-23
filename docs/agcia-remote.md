@@ -7,7 +7,15 @@ Con una carpeta de WSL activa, abre **Archivo → AGCIA Remote** o busca el mism
 - **Antes de activar**, conecta ambos equipos a Tailscale. El panel de Windows busca `Tailscale/tailscale.exe` en Archivos de programa y muestra los teléfonos Android conectados. Revisa la identidad del teléfono y el nombre HTTPS del PC. Habilitar MagicDNS y HTTPS o cambiar las reglas de la red se hace fuera del panel.
 - **Al activar**, Desktop inicia una instancia privada de `agm-helper --remote` por WSL. Comprueba el puerto y la cabecera `Host` antes de solicitar Serve en primer plano, restringe los clientes por la IP del dispositivo elegido mediante PROXY v1 y comprueba que la ruta TLS de 443 coincide con la instancia. Una configuración existente de Serve bloquea el arranque. El panel no usa Funnel ni cambia reglas de acceso de Tailscale.
 - **Durante el vínculo**, la invitación vive en memoria. El servicio contrasta la firma del dispositivo, el consentimiento local, los permisos máximos y los vencimientos. El teléfono comprueba el certificado. El panel informa del tipo de actividad sin exponer instrucciones, credenciales o comandos.
-- **Al finalizar**, el panel deja de servir la ruta que abrió y cierra su propio proceso de WSL. Se conserva el diario privado de recibos de la historia 194 para recuperar envíos. Una sesión nueva exige un nuevo consentimiento.
+- **Al finalizar**, el panel deja de servir la ruta que abrió y cierra su propio proceso de WSL. Se conserva el diario privado de recibos de la historia 194 para recuperar envíos. Para el vínculo temporal, la siguiente sesión requiere un QR nuevo.
+
+### Reconexión opcional de Desktop 198
+
+La [guía para Android](../AGCIA-REMOTE-ANDROID-198.md) define las operaciones de inscripción, desafío, reconexión y seguimiento. Este perfil solo está disponible en el ayudante con el panel de Desktop. La APK 0.3.0 mantiene el flujo temporal. El [manual](manual-usuario.md#volver-sin-escanear-otro-qr) explica cómo activarlo con un cliente compatible y cómo retirar la autorización incluso sin conexión.
+
+Con el consentimiento de los dos equipos, el ayudante guarda la identidad de firma del PC y una autorización firmada en `~/.agcia-remote-trust/` del usuario WSL. Requiere permisos 0700 en el directorio y 0600 en los archivos. Olvidar elimina la autorización y conserva la identidad del PC. Un cambio en el origen, el par, la ruta canónica, el dispositivo de almacenamiento o el inodo del proyecto puede impedir reactivar. Ante un cambio legítimo, olvida el teléfono y vuelve a emparejar.
+
+Para probar en laboratorio usa `cargo build --offline --locked -p agm-helper` y `python3 -B scripts/check_remote_reconnect.py --wait-expiry`. Necesita el contrato del repositorio Android contiguo en modo lectura y las dependencias de las pruebas de Desktop, incluido `zxingcpp`. El ensayo utiliza un HOME temporal, un cliente firmado y Codex simulado en loopback. Sin el argumento de espera ejecuta la variante rápida con aprobación y finalización de turno.
 
 Los apartados de consola que siguen son para desarrollo y diagnóstico. No hacen falta para usar el panel.
 

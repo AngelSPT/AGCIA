@@ -51,6 +51,8 @@ def run():
             turn = {"id": f"turn-{number}", "status": "inProgress"}
             emit(id=frame["id"], result={"turn": turn})
             emit(method="turn/started", params={"threadId": thread, "turn": turn})
+            if text["text"] == "qa198-largo":
+                continue
             if text["text"].startswith("qa197-"):
                 dest = {"threadId": thread, "turnId": turn["id"]}
                 emit(method="item/agentMessage/delta", params={**dest, "delta": "PARCIAL"})

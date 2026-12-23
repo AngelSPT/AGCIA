@@ -1054,3 +1054,23 @@ El servidor valida token, permiso, sesión y firma de la ruta con la consulta ex
 ### 27.3 Verificación y coordinación
 
 Probar en loopback con Codex simulado dos turnos distintos, permisos desactivados, recorte multibyte, consulta alterada, destino ajeno, caducidad y revocación. Comparar los valores del turno y la generación del mensaje con los del destino además de validar el esquema. [El encargo para Android](../AGCIA-REMOTE-ANDROID.md) detalla la verificación de S4e, la continuidad de S4f y el trabajo posterior de reconexión. Se mantiene el vínculo temporal de la historia 196.
+
+## 28. Historia 198 · Reconexión y seguimiento de un turno (PRD §17)
+
+### 28.1 Inscripción y control local
+
+En Desktop, recordar un teléfono exige habilitar el envío y elegir expresamente la opción de hasta ocho horas. Tras el QR y la confirmación local, el móvil acepta mediante `POST /v1/trust/enroll` firmado con su clave y una sesión vigente. Sin ambos consentimientos se mantiene el comportamiento temporal de la APK 0.3.0.
+
+El ayudante WSL administra una inscripción por usuario de la distribución. En almacenamiento privado conserva la identidad local P-256 mediante `ring` y la autorización ligada a la clave pública del móvil, proyecto canónico, par de Tailscale, origen HTTPS, permisos máximos y vencimiento. No persiste secretos del QR, sesiones, desafíos ni credenciales de seguimiento. El panel muestra el alcance y el plazo. Olvidar funciona incluso sin red. Revocar desde cualquiera de los extremos invalida la inscripción y los accesos derivados.
+
+### 28.2 Reconexión sin QR
+
+Con Remote activo, al vencer el acceso interactivo se conserva el hilo dedicado hasta el límite de la autorización. El teléfono firma `POST /v1/trust/challenge`. El PC firma un desafío de hasta 60 segundos ligado a ambas identidades, origen, proyecto, permisos, instancia y nonce del cliente. Android coteja la identidad previamente aceptada y exige desbloqueo para firmar `POST /v1/trust/resume`. El servidor revalida la autorización, consume el desafío una sola vez y sustituye la sesión anterior bajo exclusión mutua. Cada acceso dura hasta cinco minutos, sin renovación automática ni ampliación del alcance.
+
+Parar, cerrar el panel, cambiar de proyecto o reiniciar cierra el hilo e invalida las sesiones, desafíos y seguimientos. Una inscripción vigente permite reactivar Remote expresamente en el PC para el mismo ámbito. La nueva instancia exige otro desafío y una consulta del destino actual.
+
+### 28.3 Seguimiento limitado y verificación
+
+Desde una sesión vigente, `POST /v1/watch` autoriza por petición del usuario una clave pública temporal distinta para el turno seleccionado. La credencial permite consultar mediante `GET /v1/watch` únicamente el estado de ese turno, sin texto, comandos, rutas ni decisiones. El seguimiento puede sobrevivir a la sesión interactiva. Finaliza con `DELETE /v1/watch`, cambio de turno, revocación o vencimiento. Su límite es de dos horas y nunca supera la autorización recordada.
+
+Validar en loopback con cliente firmado, tiempo controlado y Codex simulado. Cubrir compatibilidad, consentimiento unilateral, repetición y concurrencia, sustitución de identidad o proyecto, caducidad, reinicio, revocación y aislamiento de las dos credenciales. El [encargo Android](../AGCIA-REMOTE-ANDROID-198.md) coordina la implementación móvil sin activar acceso real.

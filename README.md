@@ -24,6 +24,7 @@ Por ejemplo, puedes dejar a Codex revisando un cambio en un proyecto, ejecutar p
 - **Desarrollar para Android.** Abre la paleta con `Ctrl+Shift+P` y busca [Android](docs/manual-usuario.md#desarrollo-android). Comprueba el entorno, inicia un emulador de Windows, compila en modo debug o ejecuta pruebas unitarias. Las herramientas Android son opcionales y se consultan a petición.
 - **Coordinar agentes.** Consulta el historial, reanuda conversaciones compatibles y envía instrucciones a varias sesiones. Las colas y los datos de uso dependen de la integración de cada agente.
 - **Conectar el teléfono.** Abre **Archivo → AGCIA Remote** en un proyecto WSL. El [panel de Remote](docs/agcia-remote.md#emparejar-desde-desktop) permite seleccionar un Android conectado a Tailscale, generar un QR, autorizar un vínculo temporal y revocarlo. El piloto de Codex usa un hilo independiente y requiere permisos explícitos. Remote está apagado por defecto.
+- **Volver a Codex sin otro QR.** Desktop 198 permite [recordar el teléfono](docs/manual-usuario.md#volver-sin-escanear-otro-qr) hasta ocho horas y seguir el estado de un turno hasta dos horas. Requiere consentimiento en ambos equipos y una APK compatible. La APK 0.3.0 conserva el vínculo temporal de cinco minutos.
 
 <details>
 <summary>Ver el editor de Markdown con vista previa en paralelo</summary>

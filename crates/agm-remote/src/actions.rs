@@ -175,6 +175,18 @@ impl Actions {
         self.provider.is_none()
     }
 
+    // El canal de avisos nunca necesita construir una instantánea completa.
+    pub(crate) fn turn_status(&self, target: &Value) -> Option<&'static str> {
+        if self.target != *target || self.disconnected() {
+            return None;
+        }
+        Some(if self.approvals.waiting() {
+            "awaiting_permission"
+        } else {
+            self.status
+        })
+    }
+
     pub(crate) fn refresh(&mut self) {
         let Some(provider) = &mut self.provider else {
             return;

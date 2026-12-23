@@ -65,7 +65,7 @@ fn input(cancel: Cancel) -> io::Result<mpsc::Receiver<io::Result<Vec<u8>>>> {
                     let terminal = !first
                         && !matches!(
                             serde_json::from_slice(&line),
-                            Ok(Control::Invite | Control::Approve { .. })
+                            Ok(Control::Invite | Control::Resume | Control::Approve { .. })
                         );
                     if tx.blocking_send(Ok(line)).is_err() || terminal {
                         break;
@@ -175,6 +175,7 @@ impl Proxy {
 }
 
 pub(super) struct Session {
+    remember: Option<(String, String)>,
     pub(super) proxy: Proxy,
     events: mpsc::Sender<Event>,
     terminal: mpsc::Sender<End>,
@@ -217,6 +218,9 @@ fn configuration(start: Start, cancel: Cancel) -> io::Result<(Origin, Vec<IpAddr
     let origin = Origin::parse(start.origin).ok_or_else(invalid)?;
     let project = Path::new(&start.project);
     if !project.is_absolute()
+        || start.remember_peer.as_ref().is_some_and(|id| {
+            !start.submit || id.is_empty() || id.len() > 256 || id.chars().any(char::is_control)
+        })
         || (start.share_answer && !start.submit)
         || !project.is_dir()
         || !matches!(start.ips.len(), 1 | 2)
@@ -258,10 +262,23 @@ fn control(server: &Server, command: Control) -> io::Result<Option<End>> {
     let mut state = server.state.lock().unwrap();
     let desktop = server.desktop.as_ref().expect("modo Desktop");
     match command {
-        Control::Revoke => return Ok(Some(End::Revoked)),
+        Control::Revoke => {
+            if let Some(auth) = state.active() {
+                auth.forget().map_err(|_| invalid())?;
+            }
+            return Ok(Some(End::Revoked));
+        }
         Control::Stop => unreachable!("gestionado en el bucle de servicio"),
-        Control::Invite => {
+        Control::Invite | Control::Resume => {
             if let Some(auth) = state.invite() {
+                if let Some((origin, peer)) = &desktop.remember {
+                    auth.allow_remember(origin, peer).map_err(|_| invalid())?;
+                }
+                if matches!(command, Control::Resume) {
+                    auth.restore_trust().map_err(|_| invalid())?;
+                    desktop.emit(auth.remembered().ok_or_else(invalid)?)?;
+                    return Ok(None);
+                }
                 let origin = server.origin.as_ref().expect("origen Desktop");
                 desktop.emit(origin.event(auth)?)?;
             } else {
@@ -288,6 +305,10 @@ async fn serve(
         return Ok(None);
     };
     let start: Start = serde_json::from_slice(&line?)?;
+    let remember = start
+        .remember_peer
+        .clone()
+        .map(|peer| (start.origin.clone(), peer));
     let source = tmux::Source::new("agm".into(), &start.project);
     let (origin, ips, state) = configuration(start, cancel)?;
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
@@ -298,6 +319,7 @@ async fn serve(
         source,
         origin: Some(origin),
         desktop: Some(Session {
+            remember,
             proxy: Proxy { ips, port },
             events: events.clone(),
             terminal,
@@ -333,9 +355,13 @@ async fn serve(
             _ = check.tick(), if active => {
                 let mut state = server.state.lock().unwrap();
                 if let Some(auth) = state.active() {
+                    let linked = auth.linked();
                     auth.expire_actions();
                     if auth.expired() {
                         break Ok(Some(End::Expired));
+                    }
+                    if linked && !auth.linked() {
+                        send(events,Event::Dormant)?;
                     }
                     if auth.provider_disconnected() {
                         break Ok(Some(End::Failed));
@@ -476,6 +502,7 @@ mod tests {
             source: tmux::Source::new("test".into(), "/tmp/unused"),
             origin: Origin::parse("https://pc.red.ts.net".into()),
             desktop: Some(Session {
+                remember: None,
                 proxy: proxy(),
                 events,
                 terminal,
@@ -520,6 +547,7 @@ mod tests {
             submit: false,
             decide: false,
             share_answer: false,
+            remember_peer: None,
         };
         let project = env!("CARGO_MANIFEST_DIR");
         let origin = "https://pc.red.ts.net";

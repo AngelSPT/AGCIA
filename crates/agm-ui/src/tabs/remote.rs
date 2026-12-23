@@ -52,9 +52,14 @@ enum Action {
     Phone(usize),
     ToggleSubmit,
     ToggleShareAnswer,
+    ToggleRemember,
     ToggleDecide,
+    AskForget,
+    Forget,
+    CancelForget,
     Start,
     Invite,
+    Resume,
     Check,
     Approve,
     Revoke,
@@ -65,7 +70,11 @@ enum Action {
 
 impl Panel {
     fn apply_event(&mut self, event: Result<agm_proto::remote::Event, String>, now: Instant) {
-        if !matches!(event, Ok(agm_proto::remote::Event::Activity { .. })) {
+        if !matches!(
+            event,
+            Ok(agm_proto::remote::Event::Activity { .. }
+                | agm_proto::remote::Event::Watching { .. })
+        ) {
             self.scroll.set_offset(point(Pixels::ZERO, Pixels::ZERO));
         }
         match event {
@@ -229,10 +238,31 @@ impl WorkspaceView {
             }
             Action::ToggleSubmit if setup => panel.access.toggle_submit(),
             Action::ToggleShareAnswer if setup => panel.access.toggle_share_answer(),
+            Action::ToggleRemember if setup => panel.access.toggle_remember(),
+            Action::AskForget if setup && panel.project.is_some() => {
+                panel.access.phase = Phase::ConfirmForget;
+                panel.scroll.set_offset(point(Pixels::ZERO, Pixels::ZERO));
+                panel.focus_pending = true;
+            }
+            Action::CancelForget if matches!(panel.access.phase, Phase::ConfirmForget) => {
+                panel.access.phase = Phase::Setup;
+                panel.focus_pending = true;
+            }
+            Action::Forget if matches!(panel.access.phase, Phase::ConfirmForget) => {
+                self.forget_remote(cx)
+            }
             Action::ToggleDecide if setup => {
                 panel.access.limits.decide = !panel.access.limits.decide
             }
             Action::Start if setup => self.start_remote(cx),
+            Action::Resume
+                if matches!(panel.access.phase, Phase::Ready) && panel.access.limits.remember =>
+            {
+                if panel.send(Control::Resume) {
+                    panel.access.phase = Phase::Resuming;
+                    panel.focus_pending = true;
+                }
+            }
             Action::Invite if matches!(panel.access.phase, Phase::Ready) => {
                 if panel.send(Control::Invite) {
                     panel.access.phase = Phase::Generating;
@@ -260,7 +290,10 @@ impl WorkspaceView {
                 }
             }
             Action::Revoke
-                if matches!(panel.access.phase, Phase::Verify { .. } | Phase::Linked) =>
+                if matches!(
+                    panel.access.phase,
+                    Phase::Verify { .. } | Phase::Linked | Phase::Dormant
+                ) =>
             {
                 if panel.send(Control::Revoke) {
                     panel.access.revoke();
@@ -286,6 +319,41 @@ impl WorkspaceView {
             _ => {}
         }
         cx.notify();
+    }
+
+    fn forget_remote(&mut self, cx: &mut Context<Self>) {
+        let Some(panel) = &mut self.remote else {
+            return;
+        };
+        let Some(project) = &panel.project else {
+            return;
+        };
+        let distro = project.distro.clone();
+        let generation = panel.generation.clone();
+        panel.access.phase = Phase::Forgetting;
+        panel.focus_pending = true;
+        panel.discovery = Discovery::Idle;
+        panel.selection = None;
+        panel.discovery_task = Some(cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { remote::forget(&distro) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.check_remote_project(cx);
+                if let Some(panel) = this
+                    .remote
+                    .as_mut()
+                    .filter(|p| Arc::ptr_eq(&p.generation, &generation))
+                {
+                    panel.end(match result {
+                        Ok(()) => End::Forgotten,
+                        Err(e) => End::Failed(e),
+                    });
+                    cx.notify();
+                }
+            });
+        }));
     }
 
     fn discover_remote(&mut self, cx: &mut Context<Self>) {
@@ -362,7 +430,9 @@ impl WorkspaceView {
                         return false;
                     };
                     let mut changed = tick
-                        && (panel.access.deadline.is_some() || !panel.access.activity.is_empty());
+                        && (panel.access.deadline.is_some()
+                            || panel.access.remembered_until.is_some()
+                            || !panel.access.activity.is_empty());
                     for _ in 0..EVENTS_PER_POLL {
                         let Some(event) = panel.session.as_mut().and_then(Session::poll) else {
                             break;

@@ -64,14 +64,18 @@ pub(super) struct Request {
 
 pub(super) enum Phase {
     Setup,
+    ConfirmForget,
+    Forgetting,
     Preparing,
     Ready,
+    Resuming,
     Generating,
     Scan(Arc<Qr>),
     Verify { checked: bool },
     Approving,
     Approved,
     Linked,
+    Dormant,
     Revoking,
     Stopping,
     End(End),
@@ -80,6 +84,7 @@ pub(super) enum Phase {
 pub(super) enum End {
     Cancelled,
     Stopped,
+    Forgotten,
     Rejected,
     Revoked,
     Expired,
@@ -92,6 +97,8 @@ pub(super) struct Access {
     pub invite: Option<Invitation>,
     pub request: Option<Request>,
     pub deadline: Option<Instant>,
+    pub remembered_until: Option<Instant>,
+    pub watch_until: Option<Instant>,
     pub activity: VecDeque<(Instant, Activity)>,
     rejecting: bool,
 }
@@ -104,6 +111,8 @@ impl Default for Access {
             invite: None,
             request: None,
             deadline: None,
+            remembered_until: None,
+            watch_until: None,
             activity: VecDeque::new(),
             rejecting: false,
         }
@@ -115,7 +124,12 @@ impl Access {
         self.limits.submit = !self.limits.submit;
         if !self.limits.submit {
             self.limits.share_answer = false;
+            self.limits.remember = false;
         }
+    }
+
+    pub fn toggle_remember(&mut self) {
+        self.limits.remember = self.limits.submit && !self.limits.remember;
     }
 
     pub fn toggle_share_answer(&mut self) {
@@ -136,14 +150,37 @@ impl Access {
         read
     }
 
+    fn accepts_enrollment(&self, device: &str, permissions: &str) -> bool {
+        if !self.limits.remember
+            || self.remembered_until.is_some()
+            || device.trim().is_empty()
+            || device.chars().any(char::is_control)
+            || !self.permits(permissions)
+            || !permissions.split(',').any(|p| p == "instruction.submit")
+        {
+            return false;
+        }
+        match self.phase {
+            Phase::Resuming => true,
+            Phase::Linked => self
+                .request
+                .as_ref()
+                .is_some_and(|req| req.device == device && req.permissions == permissions),
+            _ => false,
+        }
+    }
+
     /// La lectura del resultado es una opción local. El móvil puede pedir menos permisos.
     pub fn shares_answer(&self) -> bool {
-        self.limits.share_answer
-            && self.request.as_ref().is_some_and(|req| {
-                req.permissions
-                    .split(',')
-                    .any(|p| p == "instruction.submit")
-            })
+        self.limits.share_answer && self.requested_submission()
+    }
+
+    pub fn requested_submission(&self) -> bool {
+        self.request.as_ref().is_some_and(|req| {
+            req.permissions
+                .split(',')
+                .any(|p| p == "instruction.submit")
+        })
     }
 
     pub fn end(&mut self, end: End) {
@@ -156,6 +193,8 @@ impl Access {
         self.invite = None;
         self.request = None;
         self.deadline = None;
+        self.remembered_until = None;
+        self.watch_until = None;
     }
 
     pub fn remaining(&self, now: Instant) -> Option<u64> {
@@ -170,7 +209,7 @@ impl Access {
     }
 
     pub fn revoke(&mut self) {
-        self.rejecting = !matches!(self.phase, Phase::Linked);
+        self.rejecting = matches!(self.phase, Phase::Verify { .. });
         self.phase = Phase::Revoking;
         self.clear_identity();
     }
@@ -225,11 +264,55 @@ impl Access {
                 Phase::Verify { checked: false }
             }
             Event::Approved if matches!(self.phase, Phase::Approving) => Phase::Approved,
-            Event::Linked { seconds }
-                if matches!(self.phase, Phase::Approved) && (1..=300).contains(&seconds) =>
+            Event::Remembered {
+                device,
+                permissions,
+                seconds,
+            } if (1..=8 * 3600).contains(&seconds)
+                && self.accepts_enrollment(&device, &permissions) =>
             {
-                self.deadline = deadline(seconds);
+                let until = now + Duration::from_secs(u64::from(seconds));
+                self.remembered_until = Some(until);
+                if matches!(self.phase, Phase::Linked) {
+                    // Recordar no renueva el plazo de la sesión interactiva.
+                    self.deadline = self.deadline.map(|d| d.min(until));
+                    Phase::Linked
+                } else {
+                    self.request = Some(Request {
+                        id: String::new(),
+                        device,
+                        permissions,
+                    });
+                    Phase::Dormant
+                }
+            }
+            Event::Linked { seconds }
+                if (matches!(self.phase, Phase::Approved)
+                    || (matches!(self.phase, Phase::Linked | Phase::Dormant)
+                        && self.remembered_until.is_some_and(|until| until > now)))
+                    && (1..=300).contains(&seconds) =>
+            {
+                let until = now + Duration::from_secs(u64::from(seconds));
+                self.deadline = Some(self.remembered_until.map_or(until, |d| d.min(until)));
                 Phase::Linked
+            }
+            Event::Dormant
+                if matches!(self.phase, Phase::Linked) && self.remembered_until.is_some() =>
+            {
+                self.deadline = None;
+                Phase::Dormant
+            }
+            Event::Watching { seconds }
+                if (matches!(self.phase, Phase::Linked)
+                    || (matches!(self.phase, Phase::Dormant) && seconds == 0))
+                    && self.remembered_until.is_some()
+                    && seconds <= 2 * 3600 =>
+            {
+                self.watch_until = self
+                    .remembered_until
+                    .filter(|_| seconds > 0)
+                    .map(|d| d.min(now + Duration::from_secs(u64::from(seconds))));
+                return true;
             }
             Event::Activity { action } if !matches!(self.phase, Phase::Setup | Phase::End(_)) => {
                 self.activity.push_front((now, action));
@@ -251,9 +334,12 @@ impl Access {
                 return false;
             }
             Event::Failed => {
-                self.end(End::Failed(
-                    "El auxiliar interrumpió la sesión privada.".into(),
-                ));
+                let reason = if matches!(self.phase, Phase::Resuming) {
+                    "No se pudo reactivar el vínculo. Verifica su vigencia, el teléfono, el proyecto, el origen HTTPS y los mismos permisos máximos."
+                } else {
+                    "El auxiliar interrumpió la sesión privada."
+                };
+                self.end(End::Failed(reason.into()));
                 return false;
             }
             _ => {
@@ -305,6 +391,112 @@ mod tests {
             device: "huella-teléfono".into(),
             permissions: permissions.into(),
             seconds: 60,
+        }
+    }
+
+    const SUBMIT: &str = "read,instruction.submit";
+
+    fn remembered(seconds: u32) -> Event {
+        Event::Remembered {
+            device: "huella-teléfono".into(),
+            permissions: SUBMIT.into(),
+            seconds,
+        }
+    }
+
+    fn linked(now: Instant) -> Access {
+        let mut access = inviting(now);
+        access.toggle_submit();
+        access.toggle_remember();
+        assert!(access.apply(request(SUBMIT), now));
+        access.phase = Phase::Approving;
+        assert!(access.apply(Event::Approved, now));
+        assert!(access.apply(Event::Linked { seconds: 300 }, now));
+        access
+    }
+
+    #[test]
+    fn recordar_y_seguir_no_renuevan_la_sesion_interactiva() {
+        let now = Instant::now();
+        let mut access = linked(now);
+        let after = |seconds| now + Duration::from_secs(seconds);
+        assert!(access.apply(remembered(28800), after(30)));
+        assert!(access.apply(Event::Watching { seconds: 7200 }, after(60)));
+        assert_eq!(access.remembered_until, Some(after(28830)));
+        assert_eq!(access.watch_until, Some(after(7260)));
+        assert_eq!(access.remaining(after(60)), Some(240));
+        assert!(access.apply(Event::Dormant, after(300)));
+        assert!(matches!(access.phase, Phase::Dormant));
+        assert!(access.deadline.is_none());
+        assert_eq!(access.watch_until, Some(after(7260)));
+        assert!(access.apply(Event::Linked { seconds: 300 }, after(400)));
+        assert!(access.apply(Event::Linked { seconds: 300 }, after(500)));
+        assert_eq!(access.deadline, Some(after(800)));
+        assert_eq!(access.remembered_until, Some(after(28830)));
+        assert!(access.apply(Event::Watching { seconds: 0 }, after(600)));
+        assert!(access.watch_until.is_none());
+        access.stop();
+        assert!(access.remembered_until.is_none());
+        assert!(!access.apply(Event::Revoked, after(610)));
+        assert!(matches!(access.phase, Phase::End(End::Stopped)));
+    }
+
+    #[test]
+    fn reactivar_espera_al_movil_y_permite_revocar_sin_sesion() {
+        let now = Instant::now();
+        let mut access = Access {
+            phase: Phase::Resuming,
+            ..Access::default()
+        };
+        access.toggle_submit();
+        access.toggle_remember();
+        assert!(access.apply(remembered(60), now));
+        assert!(matches!(access.phase, Phase::Dormant));
+        assert!(access.deadline.is_none() && access.invite.is_none());
+        assert!(access.approval(now).is_none());
+        assert!(access.apply(Event::Linked { seconds: 300 }, now));
+        assert_eq!(access.remaining(now), Some(60));
+        assert!(access.apply(Event::Watching { seconds: 7200 }, now));
+        assert_eq!(access.watch_until, access.remembered_until);
+        assert!(access.apply(Event::Dormant, now));
+        access.revoke();
+        assert!(!access.apply(Event::Revoked, now));
+        assert!(matches!(access.phase, Phase::End(End::Revoked)));
+        assert!(access.watch_until.is_none() && access.remembered_until.is_none());
+        assert!(access.request.is_none() && !access.limits.remember);
+    }
+
+    #[test]
+    fn rechaza_ampliaciones_y_transiciones_sin_consentimiento() {
+        let now = Instant::now();
+        for event in [
+            Event::Dormant,
+            Event::Watching { seconds: 7200 },
+            Event::Linked { seconds: 300 },
+            remembered(0),
+            remembered(28801),
+            Event::Remembered {
+                device: "otra".into(),
+                permissions: SUBMIT.into(),
+                seconds: 1,
+            },
+            Event::Remembered {
+                device: "huella-teléfono".into(),
+                permissions: "read".into(),
+                seconds: 1,
+            },
+        ] {
+            let mut access = linked(now);
+            assert!(!access.apply(event, now));
+            assert!(matches!(access.phase, Phase::End(End::Failed(_))));
+        }
+        let mut access = linked(now);
+        access.limits.remember = false;
+        assert!(!access.apply(remembered(1), now));
+        for event in [remembered(2), Event::Watching { seconds: 7201 }] {
+            let mut access = linked(now);
+            assert!(access.apply(remembered(1), now));
+            assert!(!access.apply(event, now));
         }
     }
 
@@ -363,17 +555,22 @@ mod tests {
     }
 
     #[test]
-    fn retirar_el_envio_borra_el_consentimiento_de_respuesta() {
+    fn retirar_el_envio_borra_el_consentimiento_de_respuesta_e_inscripcion() {
         let mut access = Access::default();
+        access.toggle_remember();
+        assert!(!access.limits.remember);
         access.toggle_share_answer();
         assert!(!access.limits.share_answer);
         access.toggle_submit();
+        access.toggle_remember();
+        assert!(access.limits.remember);
         assert!(!access.limits.share_answer);
         access.toggle_share_answer();
         assert!(access.limits.share_answer);
         assert!(!access.limits.decide);
         access.toggle_submit();
         access.toggle_submit();
+        assert!(!access.limits.remember);
         assert!(!access.limits.share_answer);
     }
 
@@ -391,6 +588,7 @@ mod tests {
                 submit: true,
                 decide: true,
                 share_answer: consent,
+                ..Limits::default()
             };
             assert!(access.apply(request(permissions), now));
             assert_eq!(access.shares_answer(), expected);

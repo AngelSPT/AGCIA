@@ -1,6 +1,6 @@
 # Estado del proyecto — gestor-multiproyecto
 
-**Feature activa:** v1.16 — Respuesta final de Codex y traspaso a Android (197)
+**Feature activa:** v1.16 — Reconexión y seguimiento de Codex desde Android (198)
 **Fase:** completado
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
@@ -210,10 +210,12 @@
 | 195 | [Árbol completo y recarga](docs/stories/195-arbol-completo.md) | completada | FR-139, FR-140 y NFR-16. [QA aprobada](docs/qa/195.md). Visibilidad independiente de Git, vigilancia de subcarpetas y recarga manual. |
 | 196 | [Remote en Desktop](docs/stories/196-remote-desktop.md) | completada | FR-141, FR-142 y NFR-17. [QA aprobada](docs/qa/196.md). Panel de emparejamiento, permisos y revocación para el proyecto WSL activo. |
 | 197 | [Respuesta de Codex para Android](docs/stories/197-respuesta-codex.md) | completada | FR-143, FR-144 y NFR-18. [QA aprobada](docs/qa/197.md). Desktop y ayudante de `fc7fb3f` instalados. [Encargo Android](AGCIA-REMOTE-ANDROID.md) revisado con el piloto 0.3.0. |
+| 198 | [Reconexión y seguimiento de Codex](docs/stories/198-reconexion.md) | completada | FR-145 a FR-147 y NFR-19. [QA de laboratorio aprobada](docs/qa/198.md). [Integración pendiente en Android](AGCIA-REMOTE-ANDROID-198.md). |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
 ## Supuestos tomados por las personas
+- S369 (PM, [PRD §17](docs/prd.md)). La historia 198 propone recordar un teléfono hasta ocho horas y seguir un turno hasta dos horas, con consentimiento explícito y sin superar la autorización original. Las sesiones interactivas duran hasta cinco minutos. El piloto 0.3.0 conserva su flujo temporal.
 - S368 (PM, [PRD §16](docs/prd.md)). La historia 197 comparte solo la respuesta final de Codex con consentimiento por vínculo y entrega en la raíz las instrucciones para continuar Android. Se conserva el vínculo temporal y se aplaza la reconexión persistente hasta acordar su diseño en ambos proyectos.
 - S367 (PM, [PRD §15](docs/prd.md)). La historia 196 integra el piloto Android existente sin modificarlo ni ejecutarlo. Se prueba con procesos sintéticos y tráfico local, sin activar acceso real.
 - S366 (PM, [PRD §14](docs/prd.md)). Por petición del usuario, el árbol de todos los proyectos incluye siempre las entradas ignoradas por Git, incluso con `hide_ignored = true` previo. Se conservan los filtros propios de AGCIA. La búsqueda y Git mantienen su comportamiento.
@@ -354,6 +356,12 @@ olders.json`; tope de recientes 10.
 - Notas de consumo de cuota: —
 
 ## Última sesión
+
+- Fecha: 2026-12-23
+- Resumen — Desktop 198 y el ayudante WSL permiten recordar un teléfono con doble consentimiento hasta ocho horas, volver al hilo con un desafío de un uso y seguir solo el estado de un turno hasta dos horas. Pasaron 1.573 pruebas Rust y el laboratorio de reconexión con cliente firmado y Codex simulado. Se verificó la compilación para Windows. La versión instalada sigue siendo la 197.
+- Siguiente paso — Implementar el [encargo para Android](AGCIA-REMOTE-ANDROID-198.md) y verificar la nueva APK con Desktop 198 en laboratorio. Coordinar después la instalación y la prueba en el teléfono, con pantalla bloqueada, avisos, cambio de red y consumo de batería.
+
+### Instalación de Desktop 197
 
 - Fecha: 2026-12-23
 - Resumen — Se instaló la compilación release de Desktop `fc7fb3f` en Windows y el ayudante en Ubuntu con respaldos. Se cotejaron ambos binarios y se probó la integración local con Codex simulado. Se dejó abierta la sesión anterior. En Android `604d1d3` se revisaron el código, los informes de 115 pruebas JVM y la APK 0.3.0, cuya firma coincide con los pilotos de Codex previos. La reconexión persistente sigue en simulación.

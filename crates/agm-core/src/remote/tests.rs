@@ -30,6 +30,7 @@ fn selects_only_online_android_with_private_ips_and_verified_origin() {
         ("Expired", json!(true)),
         ("OS", json!("linux")),
         ("ID", json!("")),
+        ("ID", json!("peer\nwith-control")),
         ("HostName", json!("Mi\nPC")),
         ("TailscaleIPs", json!(["100.63.255.255"])),
         ("TailscaleIPs", json!(["100.128.0.1"])),
@@ -53,13 +54,37 @@ fn selects_only_online_android_with_private_ips_and_verified_origin() {
 }
 
 #[test]
-fn rejects_answer_sharing_without_submission_before_starting() {
+fn rejects_invalid_consent_or_distribution_before_starting() {
     let network = parse_network(&status()).unwrap();
     let limits = Limits {
         share_answer: true,
         ..Limits::default()
     };
     assert!(Session::start(&network, 0, "Ubuntu", "/tmp", limits).is_err());
+    let remember = Limits {
+        remember: true,
+        ..Limits::default()
+    };
+    assert!(Session::start(&network, 0, "Ubuntu", "/tmp", remember).is_err());
+    for distro in ["", "--help", "Ubuntu\n"] {
+        assert!(forget(distro).is_err());
+    }
+}
+
+#[test]
+fn forget_runs_only_the_local_helper_without_project_or_peer_arguments() {
+    let cmd = transport::forget_command("Ubuntu 24.04");
+    assert_eq!(
+        cmd.get_args().collect::<Vec<_>>(),
+        [
+            "-d",
+            "Ubuntu 24.04",
+            "--exec",
+            "/bin/sh",
+            "-c",
+            r#"exec "$HOME/.local/bin/agm-helper" --forget-remote"#
+        ]
+    );
 }
 
 #[test]
@@ -131,10 +156,14 @@ impl Transport for Lab {
             "-c",
             r#"
 import json,sys
-assert json.loads(input())['project']=='/tmp/$(texto) con espacios'
+start = json.loads(input())
+assert start['project']=='/tmp/$(texto) con espacios'
 print('{"event":"ready","port":3030}')
 for line in sys.stdin:
-    if json.loads(line)['cmd']=='revoke':
+    command = json.loads(line)['cmd']
+    if command == 'resume':
+        print('{"event":"remembered","device":"mobile","permissions":"read,instruction.submit","seconds":28800}')
+    if command == 'revoke':
         print('{"event":"revoked"}')
         break
 "#,
@@ -157,24 +186,62 @@ for line in sys.stdin:
 }
 
 fn exercise(lab: &Lab) -> (Result<(), String>, Receiver<Result<Event, String>>) {
+    run_lab(lab, false, false)
+}
+
+fn run_lab(
+    lab: &Lab,
+    consent: bool,
+    resume: bool,
+) -> (Result<(), String>, Receiver<Result<Event, String>>) {
     let phone = parse_network(&status()).unwrap().phones.remove(0);
     let start = Start {
         project: "/tmp/$(texto) con espacios".into(),
         origin: ORIGIN.into(),
         ips: phone.ips.clone(),
-        submit: false,
+        submit: true,
         decide: false,
         share_answer: false,
+        remember_peer: consent.then(|| phone.id.clone()),
     };
-    let (commands, inbox) = mpsc::sync_channel(1);
+    let (commands, inbox) = mpsc::sync_channel(2);
     let (out, events) = mpsc::sync_channel(4);
     let worker = Worker {
         inbox,
         out,
         cancel: Arc::new(AtomicBool::new(false)),
     };
+    if resume {
+        commands.send(Control::Resume).unwrap();
+    }
     commands.send(Control::Revoke).unwrap();
     (worker.run(lab, "Ubuntu", &phone, &start), events)
+}
+
+#[cfg(unix)]
+#[test]
+fn only_explicit_consent_accepts_enrollment_events() {
+    for consent in [false, true] {
+        let lab = Lab {
+            initial: status(),
+            started: AtomicBool::new(false),
+            conflict: false,
+            cancel_during_prepare: false,
+        };
+        let (result, events) = run_lab(&lab, consent, true);
+        assert!(matches!(events.try_recv(), Ok(Ok(Event::Ready { .. }))));
+        if consent {
+            result.unwrap();
+            assert!(matches!(
+                events.try_recv(),
+                Ok(Ok(Event::Remembered { seconds: 28800, .. }))
+            ));
+            assert!(matches!(events.try_recv(), Ok(Ok(Event::Revoked))));
+        } else {
+            assert_eq!(result.unwrap_err(), LOST);
+            assert!(events.try_recv().is_err());
+        }
+    }
 }
 
 #[test]

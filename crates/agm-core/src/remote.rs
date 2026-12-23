@@ -29,12 +29,13 @@ pub struct Network {
     pub phones: Vec<Phone>,
 }
 
-/// Consentimiento del PC para un único vínculo. Compartir texto requiere envío.
+/// Consentimiento del PC. Compartir texto y recordar el par requieren envío.
 #[derive(Clone, Copy, Default)]
 pub struct Limits {
     pub submit: bool,
     pub decide: bool,
     pub share_answer: bool,
+    pub remember: bool,
 }
 
 const NO_DEVICE: &str =
@@ -75,6 +76,8 @@ fn phone(peer: &Value) -> Option<Phone> {
     let id = peer["ID"].as_str()?.to_owned();
     let name = peer["HostName"].as_str()?.trim();
     if id.is_empty()
+        || id.len() > 256
+        || id.chars().any(char::is_control)
         || name.is_empty()
         || name.len() > 128
         || name.chars().any(|c| {
@@ -156,6 +159,19 @@ impl Drop for Lease {
     }
 }
 
+fn valid_distro(distro: &str) -> bool {
+    !distro.trim().is_empty() && !distro.starts_with('-') && !distro.chars().any(char::is_control)
+}
+
+/// Solo en segundo plano tras confirmar la baja local. No requiere red ni un teléfono conectado.
+pub fn forget(distro: &str) -> Result<(), String> {
+    if !valid_distro(distro) {
+        return Err("Selecciona una distribución de WSL válida.".into());
+    }
+    let _lease = Lease::acquire()?;
+    transport::forget(distro)
+}
+
 impl Session {
     pub fn start(
         network: &Network,
@@ -168,9 +184,10 @@ impl Session {
         if limits.share_answer && !limits.submit {
             return Err("Activa el envío de instrucciones para compartir la respuesta.".into());
         }
-        if distro.trim().is_empty()
-            || distro.starts_with('-')
-            || distro.chars().any(char::is_control)
+        if limits.remember && !limits.submit {
+            return Err("Activa el envío de instrucciones para recordar el teléfono.".into());
+        }
+        if !valid_distro(distro)
             || !project.starts_with('/')
             || project.len() > 4096
             || project.chars().any(char::is_control)
@@ -185,6 +202,7 @@ impl Session {
             submit: limits.submit,
             decide: limits.decide,
             share_answer: limits.share_answer,
+            remember_peer: limits.remember.then(|| phone.id.clone()),
         };
         let (commands, inbox) = mpsc::sync_channel(4);
         let (out, events) = mpsc::sync_channel(64);
@@ -301,31 +319,56 @@ impl Worker {
         }
         self.active()?;
         self.publish(Event::Ready { port })?;
-        let deadline = Instant::now() + Duration::from_secs(20 * 60);
+        let terminal = self.relay(
+            &mut children,
+            start.remember_peer.as_deref() == Some(&phone.id),
+        );
+        // Cerrar el panel justo después de pulsar «Revocar» puede cancelar el
+        // bucle antes de leer esa orden. El EOF por sí solo conservaría el alta.
+        if terminal.is_err()
+            && self
+                .inbox
+                .try_iter()
+                .any(|cmd| matches!(cmd, Control::Revoke))
+        {
+            let _ = children.send(&Control::Revoke);
+        }
+        drop(children);
+        self.publish(terminal?)
+    }
+
+    fn relay(&self, children: &mut Children, consent: bool) -> Result<Event, String> {
+        // Sin confirmación en ambos extremos se conserva el tope del piloto temporal.
+        let mut deadline = Instant::now() + Duration::from_secs(20 * 60);
+        let mut remembered = false;
         loop {
             self.active()?;
             children.check()?;
             if Instant::now() >= deadline {
-                break;
+                return Ok(Event::Expired);
             }
             match self.inbox.try_recv() {
-                Ok(Control::Stop) | Err(TryRecvError::Disconnected) => break,
+                Ok(Control::Stop) | Err(TryRecvError::Disconnected) => return Ok(Event::Revoked),
                 Ok(control) => children.send(&control)?,
                 Err(TryRecvError::Empty) => {}
             }
             if let Some(event) = children.next()? {
                 match event {
-                    Event::Revoked | Event::Expired | Event::Failed => {
-                        drop(children);
-                        return self.publish(event);
+                    Event::Revoked | Event::Expired | Event::Failed => return Ok(event),
+                    Event::Remembered { seconds, .. }
+                        if !remembered && consent && (1..=8 * 3600).contains(&seconds) =>
+                    {
+                        // El auxiliar impone el vencimiento exacto. El supervisor
+                        // mantiene un límite absoluto que no crece en cada reconexión.
+                        deadline += Duration::from_secs(8 * 3600);
+                        remembered = true;
+                        self.publish(event)?;
                     }
-                    Event::Ready { .. } => return Err(LOST.into()),
+                    Event::Ready { .. } | Event::Remembered { .. } => return Err(LOST.into()),
                     _ => self.publish(event)?,
                 }
             }
         }
-        drop(children);
-        self.publish(Event::Revoked)
     }
 }
 

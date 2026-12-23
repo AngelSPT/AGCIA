@@ -94,12 +94,27 @@ impl WorkspaceView {
             };
             content = match phase {
                 Phase::Setup => content.children(self.render_remote_setup(panel, cx)),
+                Phase::ConfirmForget => content.child(
+                    card(t)
+                        .child(section("¿Olvidar el teléfono guardado?", t))
+                        .child(note(format!(
+                            "Se eliminará la única autorización del usuario de WSL en {} aunque corresponda a otro teléfono o proyecto. Para volver a vincularlo necesitarás otro QR.",
+                            project.distro), t))
+                        .child(buttons(t)
+                            .child(button("remote-cancel-forget", "Cancelar", Action::CancelForget, true))
+                            .child(button("remote-forget", "Confirmar olvido", Action::Forget, true))),
+                ),
+                Phase::Forgetting => content.child(note("Eliminando la autorización local…", t)),
                 Phase::Preparing => content.child(note(
                     "Comprobando el teléfono y preparando el origen privado en Tailscale.",
                     t,
                 )),
                 Phase::Ready => content.child(
                     card(t)
+                        .when(panel.access.limits.remember, |d| d
+                            .child(section("Si ya recordaste este teléfono", t))
+                            .child(note("Para reactivar, usa el mismo teléfono, proyecto, origen HTTPS y permisos de envío, decisiones y respuesta final. El plazo original se conserva.", t))
+                            .child(button("remote-resume", "Reactivar sin QR", Action::Resume, true).self_start()))
                         .child(section("Comprueba el origen en Android", t))
                         .child(note(
                             "En AGCIA · Codex piloto, introduce el origen HTTPS exacto y pulsa «Comprobar antes de generar el QR». Si Desktop aparece en espera, pulsa «Escanear QR» en Android y genera el código aquí.",
@@ -107,6 +122,7 @@ impl WorkspaceView {
                         ))
                         .child(button("remote-invite", "HTTPS comprobado · Generar QR", Action::Invite, true).self_start()),
                 ),
+                Phase::Resuming => content.child(note("Verificando la autorización guardada…", t)),
                 Phase::Generating => content.child(note("Generando la invitación de un uso…", t)),
                 Phase::Scan(qr) if panel.access.remaining(now).is_some_and(|s| s > 0) => {
                     content.child(
@@ -151,11 +167,23 @@ impl WorkspaceView {
                         .child(note("Pulsa «Confirmar después de aprobar en el PC» en el teléfono.", t))
                         .child(request(panel, t)),
                 ),
-                Phase::Linked => content.child(
+                Phase::Linked | Phase::Dormant => content.child(
                     card(t)
+                        .when(matches!(phase, Phase::Dormant), |d| d.child(note(
+                            "Sin sesión interactiva. Desbloquea el teléfono y vuelve a conectar desde AGCIA Remote.", t)))
+                        .when_some(panel.access.remembered_until, |d, until| {
+                            d.child(value("Teléfono recordado · tiempo restante", &countdown(until, now), t))
+                        })
+                        .when_some(panel.access.watch_until.filter(|until| *until > now), |d, until| {
+                            d.child(value("Seguimiento del estado del turno · tiempo restante", &countdown(until, now), t))
+                        })
+                        .child(button("remote-revoke", if panel.access.remembered_until.is_some() {
+                            "Revocar y olvidar"
+                        } else {
+                            "Revocar vínculo"
+                        }, Action::Revoke, true).self_start())
                         .child(section("Permisos del vínculo", t))
-                        .child(request(panel, t))
-                        .child(button("remote-revoke", "Revocar vínculo", Action::Revoke, true).self_start()),
+                        .child(request(panel, t)),
                 ),
                 Phase::Revoking => content.child(note("Retirando el acceso y cerrando el servicio privado…", t)),
                 Phase::Stopping => content.child(note("Cerrando el servicio privado…", t)),
@@ -170,7 +198,12 @@ impl WorkspaceView {
             }
             if !matches!(
                 phase,
-                Phase::Setup | Phase::End(_) | Phase::Revoking | Phase::Stopping
+                Phase::Setup
+                    | Phase::ConfirmForget
+                    | Phase::Forgetting
+                    | Phase::End(_)
+                    | Phase::Revoking
+                    | Phase::Stopping
             ) {
                 let limits = panel.access.limits;
                 let mut permissions = "Solo lectura";
@@ -222,8 +255,9 @@ impl WorkspaceView {
                             .child(status),
                     )
                     .when_some(panel.access.remaining(now), |d, seconds| {
+                        let timer = if matches!(phase, Phase::Linked) { "Sesión" } else { "Caduca en" };
                         d.child(th::text(div(), t.text.sm).child(format!(
-                            "Caduca en {}:{:02}",
+                            "{timer} {}:{:02}",
                             seconds / 60,
                             seconds % 60,
                         )))
@@ -242,7 +276,11 @@ impl WorkspaceView {
                     ),
             )
             .child(note(
-                "Cerrar el panel o la ventana, o cambiar de pestaña, detiene el acceso.",
+                if panel.access.limits.remember {
+                    "Detener, cerrar o cambiar de pestaña termina el acceso y el seguimiento. La autorización guardada se conserva hasta que venza o se revoque."
+                } else {
+                    "Cerrar el panel o la ventana, o cambiar de pestaña, detiene el acceso."
+                },
                 t,
             ));
 
@@ -281,7 +319,7 @@ impl WorkspaceView {
             .child(footer)
     }
 
-    fn render_remote_setup(&self, panel: &Panel, cx: &Context<Self>) -> [Div; 2] {
+    fn render_remote_setup(&self, panel: &Panel, cx: &Context<Self>) -> [Div; 3] {
         let t = cx.theme();
         let button =
             |id, label, action, enabled| self.remote_button(id, label, action, enabled, cx);
@@ -363,6 +401,19 @@ impl WorkspaceView {
             ))
             .child(
                 button(
+                    "remote-remember",
+                    check(limits.remember, "Recordar teléfono hasta 8 h"),
+                    Action::ToggleRemember,
+                    limits.submit,
+                )
+                .self_start(),
+            )
+            .child(note(
+                "Requiere envío y confirmación en Android. Permite reconectar sin QR en sesiones de hasta 5 min y seguir el estado de un turno hasta 2 h.",
+                t,
+            ))
+            .child(
+                button(
                     "remote-start",
                     "Activar HTTPS privado".into(),
                     Action::Start,
@@ -371,7 +422,11 @@ impl WorkspaceView {
                 .self_start()
                 .when(ready, |b| b.border_color(th::color(t.focus))),
             );
-        [phones, permissions]
+        let forget = card(t)
+            .child(section("Autorización guardada en WSL", t))
+            .child(note("Solo se recuerda un teléfono por usuario de la distribución. Para cambiarlo, olvida el anterior. Puedes hacerlo sin red y sin el teléfono.", t))
+            .child(button("remote-ask-forget", "Olvidar teléfono…".into(), Action::AskForget, true).self_start());
+        [phones, permissions, forget]
     }
 
     fn remote_button(
@@ -404,21 +459,37 @@ fn check(checked: bool, label: &str) -> SharedString {
     format!("{glyph}  {label}").into()
 }
 
+fn countdown(until: Instant, now: Instant) -> String {
+    let remaining = until.saturating_duration_since(now);
+    let seconds = remaining.as_secs() + u64::from(remaining.subsec_nanos() > 0);
+    format!(
+        "{}:{:02}:{:02}",
+        seconds / 3600,
+        seconds / 60 % 60,
+        seconds % 60
+    )
+}
+
 fn status(phase: &Phase, t: &Theme) -> (&'static str, StatusColor) {
     match phase {
         Phase::Setup => ("Apagado", t.status.info),
+        Phase::ConfirmForget => ("Confirmación pendiente", t.status.waiting),
+        Phase::Forgetting => ("Olvidando teléfono", t.status.working),
         Phase::Preparing => ("Preparando HTTPS", t.status.working),
         Phase::Ready => ("HTTPS preparado", t.status.info),
+        Phase::Resuming => ("Reactivando", t.status.working),
         Phase::Generating => ("Generando QR", t.status.working),
         Phase::Scan(_) => ("Invitación disponible", t.status.info),
         Phase::Verify { .. } => ("Solicitud pendiente", t.status.waiting),
         Phase::Approving => ("Autorizando", t.status.working),
         Phase::Approved => ("Esperando a Android", t.status.waiting),
         Phase::Linked => ("Vinculado", t.status.ok),
+        Phase::Dormant => ("Esperando reconexión", t.status.waiting),
         Phase::Revoking => ("Revocando", t.status.working),
         Phase::Stopping => ("Deteniendo", t.status.working),
         Phase::End(End::Cancelled) => ("Preparación cancelada", t.status.info),
         Phase::End(End::Stopped) => ("Detenido", t.status.info),
+        Phase::End(End::Forgotten) => ("Sin teléfono guardado", t.status.info),
         Phase::End(End::Rejected) => ("Solicitud rechazada", t.status.info),
         Phase::End(End::Revoked) => ("Vínculo revocado", t.status.info),
         Phase::End(End::Expired) => ("Acceso vencido", t.status.warn),
@@ -491,7 +562,9 @@ fn request(panel: &Panel, t: &Theme) -> Div {
     let mut details = invitation(panel, t);
     if let Some(request) = &panel.access.request {
         details = details
-            .child(value("ID de la solicitud", &request.id, t))
+            .when(!request.id.is_empty(), |d| d.child(value("ID de la solicitud", &request.id, t)))
+            .when(panel.access.limits.remember && panel.access.requested_submission() && panel.access.remembered_until.is_none(),
+                |d| d.child(note("Vínculo temporal hasta que confirmes en Android que deseas recordar este teléfono por un máximo de 8 h.", t)))
             .child(value(
                 "Huella de la clave del dispositivo",
                 &request.device,

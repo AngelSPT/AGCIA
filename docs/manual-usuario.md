@@ -368,11 +368,20 @@ En Windows abre la pestaña del proyecto WSL y elige **Archivo → AGCIA Remote*
 2. Pulsa **Buscar Android**, elige el teléfono y comprueba la carpeta. La lectura es el permiso inicial. Habilita **Envío de instrucciones** y **Decisiones de Codex** solo si los necesitas. Con el envío activo puedes marcar **Compartir respuesta final de Codex**. Es opcional y permite que el teléfono lea el último resultado del hilo temporal, que podría contener información privada. Las acciones requieren Codex CLI 0.180.0 en `~/.local/bin/codex` dentro de esa distribución. Empieza con una carpeta de prueba sin información privada.
 3. Pulsa **Activar HTTPS privado**. En **AGCIA · Codex piloto** introduce el origen HTTPS que ves en el PC. Pulsa **Comprobar antes de generar el QR** y abre el escáner. Genera el QR desde el panel y escanéalo en el plazo de un minuto. Evita capturas.
 4. Solicita en Android los permisos que habilitaste. Compara en ambas pantallas el proyecto, las huellas del PC y del teléfono, el identificador y los permisos. Si coinciden, marca la casilla de comprobación y pulsa **Autorizar vínculo**. Confirma en Android. Si algo difiere, rechaza la solicitud.
-5. El vínculo dura hasta cinco minutos. Puedes consultar la actividad y revocar desde el panel. Para repetir, inicia otra preparación y genera un código nuevo.
+5. El vínculo temporal dura hasta cinco minutos. Puedes consultar la actividad y revocar desde el panel. Para repetir con la APK 0.3.0, inicia otra preparación y genera un código nuevo.
 
 Compartir el resultado requiere una APK compatible y el ayudante actualizado. Solo se ofrece texto si Codex identifica una respuesta final del turno completado. Al enviar otra instrucción o finalizar el vínculo se descarta la respuesta.
 
 El piloto abre un hilo temporal de Codex independiente de tus terminales. Las instrucciones pueden consumir cuota y enviar datos al proveedor. Revisa el comando y el directorio antes de aprobar una ejecución, que puede salir del entorno de solo lectura. Si se pierde la conexión, consulta el recibo antes de volver a enviar. Revocar cierra el acceso y no deshace acciones anteriores.
+
+### Volver sin escanear otro QR
+
+Requiere Desktop 198, el ayudante correspondiente y una APK compatible. La APK 0.3.0 todavía usa el vínculo temporal.
+
+1. Habilita **Envío de instrucciones** y marca **Recordar teléfono hasta 8 h** antes de activar HTTPS. Completa el vínculo por QR. Acepta también en Android y verifica el tiempo restante en el panel. Solo se recuerda un teléfono por usuario de la distribución WSL.
+2. Mantén el panel abierto para conservar el hilo. Cuando venzan los cinco minutos, desbloquea Android y solicita volver. El plazo original de ocho horas sigue corriendo. Si eliges seguir un turno, el teléfono puede consultar solo su estado durante dos horas como máximo. Para leer la respuesta o actuar hace falta acceso interactivo.
+3. Cerrar Remote detiene el hilo y el seguimiento. Si la autorización sigue vigente, vuelve a elegir el mismo proyecto, teléfono y origen. Marca los permisos concedidos al móvil, incluidas las decisiones solo si se concedieron, y la casilla para recordar. Activa HTTPS y pulsa **Reactivar sin QR**. El panel verificará la autorización y mostrará el tiempo restante. Al volver desde Android se abre un hilo nuevo.
+4. Para retirar también la autorización, pulsa **Revocar y olvidar** con el vínculo activo o **Olvidar teléfono…** y **Confirmar olvido** en la preparación, incluso sin red. Esta última opción afecta al único teléfono recordado en esa distribución, aunque pertenezca a otro proyecto.
 
 ## Panel de sesiones y permisos
 

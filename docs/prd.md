@@ -605,3 +605,20 @@ Ejercitar con dobles la selección de proyecto/dispositivo, preparación cancela
 ### Verificación
 
 Con Codex simulado y peticiones firmadas en loopback, probar dos turnos distintos, capacidad desactivada, destino ajeno, turno o generación incorrectos, ausencia de texto, recorte UTF-8 y revocación. Comprobar que la prueba distingue los identificadores presentes pero diferentes y que no se filtra contenido anterior. No habilitar acceso real ni ejecutar código Android.
+
+## 17. Historia 198 · Reconexión y seguimiento prolongado de Codex
+
+Como operador quiero atender un turno largo desde fuera de casa, recibir avisos y volver a conectarme sin escanear otro QR mientras siga vigente la autorización que concedí en el PC.
+
+- **FR-145. Recordar un teléfono.** Tras el alta por QR, exigir consentimiento explícito en ambos extremos para recordar el dispositivo, el proyecto y los permisos máximos con un vencimiento visible. Conservar el flujo temporal del piloto 0.3.0 cuando falte una de las confirmaciones. Mostrar en Desktop si hay un teléfono recordado y permitir olvidarlo.
+- **FR-146. Volver al hilo.** Con Remote activo, el PC conserva el hilo dedicado mientras espera la reconexión. Requerir una prueba nueva de la clave del teléfono tras desbloquearlo y un desafío de un solo uso de hasta 60 segundos. Vincularlo a las identidades de ambos equipos, origen, proyecto, permisos e instancia. Cada sesión dura hasta cinco minutos y sustituye a la anterior sin renovación automática ni ampliación de permisos.
+- **FR-147. Seguir un turno.** Permitir que el usuario autorice desde una sesión vigente una clave temporal distinta para consultar solo el estado del turno elegido. Informar de espera de permiso, finalización o error sin exponer texto, comandos, rutas, respuestas ni capacidades de actuación. Detener el seguimiento al cambiar de turno, retirarlo o vencer su plazo. La consulta por sí sola nunca renueva la sesión interactiva.
+- **NFR-19. Control local.** Persistir solo la autorización necesaria para reconocer al teléfono, sin guardar credenciales de sesión, QR, desafíos ni seguimiento. Al detener Remote, cerrar el panel, cambiar de proyecto o reiniciar, invalidar sesiones, desafíos y seguimiento. Tras un reinicio exigir reactivación explícita en el PC. Revocar desde cualquiera de los extremos debe retirar también la autorización recordada e impedir nuevas reconexiones.
+
+### Supuestos
+
+- **S369.** Adoptar inicialmente un máximo de ocho horas para recordar el teléfono y de dos horas para seguir un turno. Ningún acceso supera el vencimiento de la autorización. Esta historia cubre Desktop y el encargo en Markdown en la raíz para el agente Android. El piloto 0.3.0 conserva sus límites hasta que un cliente compatible solicite las nuevas capacidades.
+
+### Verificación
+
+Probar con tiempo controlado, un cliente firmado y Codex simulado en loopback. Verificar el flujo anterior, consentimiento unilateral, reconexión tras vencer la sesión, desafío repetido o simultáneo, clave o proyecto ajenos, permisos excesivos, reinicio y revocación. Comprobar que el seguimiento sigue disponible tras cinco minutos, rechaza operaciones interactivas y deja de servir al cambiar de turno o vencer la autorización. No activar acceso real ni ejecutar o modificar Android.
