@@ -6,6 +6,7 @@ use crate::{
     journal::Journal,
 };
 use approvals::Approvals;
+pub(crate) use approvals::Decision;
 use http::{Method, Request};
 use ring::digest::{digest, SHA256};
 use serde::Deserialize;
@@ -74,6 +75,7 @@ pub struct Actions {
     active_key: Option<String>,
     status: &'static str,
     approvals: Approvals,
+    cancelled_turn: Option<String>,
 }
 
 impl Actions {
@@ -98,6 +100,7 @@ impl Actions {
             active_key: None,
             status: "awaiting_input",
             approvals: Approvals::default(),
+            cancelled_turn: None,
         })
     }
 
@@ -181,8 +184,21 @@ impl Actions {
                     };
                     self.approvals.clear();
                     let success = p["turn"]["status"] == "completed";
-                    self.status = if success { "completed" } else { "error" };
+                    let cancelled = self.cancelled_turn.as_deref()
+                        == self.target["turn_id"].as_str()
+                        && p["turn"]["status"] == "interrupted";
+                    self.cancelled_turn = None;
+                    self.status = if cancelled {
+                        "awaiting_input"
+                    } else if success {
+                        "completed"
+                    } else {
+                        "error"
+                    };
                     if success && self.update(&key, "completed").is_err() {
+                        return self.disconnect();
+                    }
+                    if cancelled && self.update(&key, "rejected").is_err() {
                         return self.disconnect();
                     }
                 }
@@ -289,19 +305,21 @@ impl Actions {
                 if !live() {
                     return Err((401, "unauthorized"));
                 }
-                let (rpc, accept) = self.approvals.consume(id, &self.target, req.body(), key)?;
-                if provider.resolve(&rpc, accept).is_err() {
+                let (rpc, decision) = self.approvals.consume(id, &self.target, req.body(), key)?;
+                if provider.resolve(&rpc, decision).is_err() {
                     self.disconnect();
                     return Err(UNAVAILABLE);
                 }
-                let (decision, status) = if accept {
-                    ("approve_once", "approved")
-                } else {
-                    ("deny", "denied")
+                let (response_decision, status) = match decision {
+                    Decision::Accept => ("approve_once", "approved"),
+                    Decision::Decline | Decision::Cancel => ("deny", "denied"),
                 };
+                if decision == Decision::Cancel {
+                    self.cancelled_turn = self.target["turn_id"].as_str().map(str::to_owned);
+                }
                 Ok((
                     200,
-                    json!({"approval_id":id,"decision":decision,"status":status,"resolved_at":at(OffsetDateTime::now_utc())}),
+                    json!({"approval_id":id,"decision":response_decision,"status":status,"resolved_at":at(OffsetDateTime::now_utc())}),
                 ))
             }
             _ => Err((422, "unsupported_capability")),

@@ -999,7 +999,11 @@ Guardar los recibos al menos 24 h en almacenamiento privado por proyecto y clave
 
 ### 24.3 Decisión única (FR-138, S365)
 
-En `GET /v1/approvals` incluir solo solicitudes `item/commandExecution/requestApproval` verificables del hilo y turno activos. Vincular el ID JSON-RPC original, elemento, destino, versión, comando, directorio, motivo, alcance y vencimiento a una huella SHA-256. Derivar al PC las solicitudes incompletas o de otro alcance. En `POST /v1/approvals/{approval_id}/resolve`, contrastar identificadores, destino, huella y vigencia y consumir la petición de forma atómica. Traducir únicamente `approve_once` a `accept` y `deny` a `decline`. Invalidar ante `serverRequest/resolved`, fin del turno, desconexión, caducidad o revocación. Rechazar decisiones incompatibles o repetidas con otra clave.
+En `GET /v1/approvals` incluir solo solicitudes `item/commandExecution/requestApproval` verificables del hilo y turno activos. Vincular el ID JSON-RPC original, elemento, destino, versión, comando, directorio, motivo, alcance, parámetros originales y vencimiento a una huella SHA-256. Derivar al PC las solicitudes incompletas o de otro alcance. En `POST /v1/approvals/{approval_id}/resolve`, contrastar identificadores, destino, huella y vigencia y consumir la petición de forma atómica. Invalidar ante `serverRequest/resolved`, fin del turno, desconexión, caducidad o revocación. Rechazar decisiones incompatibles o repetidas con otra clave.
+
+Si Codex 0.180.0 indica `environmentId`, exigir `local`. Si incluye `availableDecisions`, exigir `accept` y una forma de denegar antes de ofrecer los dos botones de v1. Traducir `approve_once` exclusivamente a `accept`. Para `deny`, preferir `decline`. Cuando solo pueda denegarse mediante `cancel`, avisar en `scope` de que se interrumpe el turno. Conservar la decisión correspondiente en la solicitud pendiente. Sin lista explícita se mantiene el par original `accept` y `decline`. Nunca conceder permisos de sesión ni modificar políticas.
+
+El acuse de una denegación corresponde al comando. Solo tras confirmar `cancel` y recibir `turn/completed` con estado `interrupted` del mismo turno, cerrar su recibo como `rejected` y volver a `awaiting_input`. Esto permite que el cliente consulte el resultado y envíe otra instrucción sin repetir la anterior.
 
 Verificar con un doble por stdio y cliente firmado en loopback. Cubrir pérdida de respuesta, reinicio, carreras, cambios de destino, vencimiento, revocación y regresión de lectura. Sin red externa, APK ni proyectos reales.
 

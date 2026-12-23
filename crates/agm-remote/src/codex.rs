@@ -1,5 +1,6 @@
 //! Perfil 194. Una instancia privada de App Server, sin transporte de red.
 //! Las operaciones se serializan con el consentimiento local (arquitectura §24).
+use crate::actions::Decision;
 use agm_git::proc::command;
 use serde_json::{json, Value};
 use std::{
@@ -292,15 +293,19 @@ impl Codex {
         })
     }
 
-    pub(crate) fn resolve(&mut self, id: &Value, accept: bool) -> Result<(), ()> {
+    pub(crate) fn resolve(&mut self, id: &Value, decision: Decision) -> Result<(), ()> {
         self.guarded(|rpc| {
             // Actions ha cotejado la solicitud en el último drain. No emitir
             // una decisión si ha entrado un cambio de estado desde entonces.
             if !rpc.pending.is_empty() || !(id.is_i64() || id.is_string()) {
                 return Err(());
             }
-            let decision = if accept { "accept" } else { "decline" };
-            rpc.send(json!({"id":id,"result":{"decision":decision}}))?;
+            let provider_decision = match decision {
+                Decision::Accept => "accept",
+                Decision::Decline => "decline",
+                Decision::Cancel => "cancel",
+            };
+            rpc.send(json!({"id":id,"result":{"decision":provider_decision}}))?;
             let deadline = Instant::now() + TIMEOUT;
             loop {
                 let msg = rpc.receive(deadline)?;
@@ -426,7 +431,23 @@ sys.stdin.read()
         assert_eq!(rpc.submit("a\nb \"c\"").unwrap(), "turn-1");
         let question = rpc.drain().unwrap();
         assert_eq!(question[0]["id"], 7);
-        rpc.resolve(&question[0]["id"], false).unwrap();
+        rpc.resolve(&question[0]["id"], Decision::Decline).unwrap();
+        assert_eq!(rpc.drain().unwrap()[0]["method"], RESOLVED);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cancel_is_sent_as_cancel_and_waits_for_matching_ack() {
+        let mut rpc = provider(
+            r#"
+import json, sys
+reply = json.loads(input())
+assert reply == {'id':7,'result':{'decision':'cancel'}}
+print(json.dumps({'method':'serverRequest/resolved','params':{'requestId':7,'threadId':'thread-1'}}))
+sys.stdin.read()
+"#,
+        );
+        rpc.resolve(&json!(7), Decision::Cancel).unwrap();
         assert_eq!(rpc.drain().unwrap()[0]["method"], RESOLVED);
     }
 
@@ -438,7 +459,7 @@ sys.stdin.read()
             "method":RESOLVED,"params":{"threadId":"thread-1","requestId":4}
         }))
         .unwrap();
-        assert!(rpc.resolve(&json!(4), true).is_err());
+        assert!(rpc.resolve(&json!(4), Decision::Accept).is_err());
         assert!(rpc.process.is_none());
     }
 
@@ -461,7 +482,7 @@ msg = json.loads(input())
 print(json.dumps({'method':'serverRequest/resolved','params':{'requestId':'7','threadId':'thread-1'}}))
 "#,
         );
-        assert!(rpc.resolve(&json!(7), true).is_err());
+        assert!(rpc.resolve(&json!(7), Decision::Accept).is_err());
         assert!(rpc.drain().is_err());
     }
 }

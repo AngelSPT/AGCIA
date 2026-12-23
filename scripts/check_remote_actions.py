@@ -117,6 +117,7 @@ def run(binary, contract, root):
         first.receipt(key, "delivered")
         first.send(msg)
         item = first.approval()
+        require("interrumpe" in item["scope"], "Falta aviso de interrupción")
         path, changed, wrong = first.decide(item, "deny", changed=True)
         first.call("POST", path, [409], body=changed, idem=wrong)
         path, decision, idem = first.decide(item, "approve_once")
@@ -127,6 +128,7 @@ def run(binary, contract, root):
         new = first.instruction("Segundo")
         first.send(new)
         second = first.approval()
+        require("interrumpe" not in second["scope"], "Se ofreció cancelar en lugar de denegar")
 
         def race(_):
             route, body, idem = first.decide(second, "deny")
@@ -138,6 +140,23 @@ def run(binary, contract, root):
             results = list(pool.map(race, range(2)))
         require(sum(r.get("status") == "denied" for r in results) == 1, "Decisión concurrente")
         first.receipt(new["idempotency_key"], "completed")
+    with server(binary, contract, root, PERMISSIONS) as cancel:
+        stop = cancel.instruction("Interrumpir")
+        cancel.send(stop)
+        approval = cancel.approval()
+        require("interrumpe" in approval["scope"], "Denegación sin aviso")
+        path, decision, idem = cancel.decide(approval, "deny")
+        for _ in range(2):
+            response = cancel.call("POST", path, [200], "ApprovalResolveResponse", decision, idem)
+            require(response["status"] == "denied", "No se denegó el comando")
+        cancel.receipt(stop["idempotency_key"], "rejected")
+        session, = cancel.call("GET", SNAP, [200], "SnapshotResponse")["sessions"]
+        require(session["status"] == "awaiting_input", "Turno bloqueado tras denegar")
+        followup = cancel.instruction("Continuar")
+        cancel.send(followup)
+        path, decision, idem = cancel.decide(cancel.approval(), "approve_once")
+        cancel.call("POST", path, [200], "ApprovalResolveResponse", decision, idem)
+        cancel.receipt(followup["idempotency_key"], "completed")
     with server(binary, contract, root, ["read", SEND], first) as retry:
         stale = dict(new, target=msg["target"], idempotency_key=str(uuid.uuid4()))
         rejected = retry.call("POST", f"/v1/sessions/{stale['target']['session_id']}/instructions",
@@ -155,7 +174,8 @@ def run(binary, contract, root):
         retry.call("GET", "/v1/receipts/" + key, [401])
     with server(binary, contract, root, ["read", SEND]) as other:
         other.call("GET", "/v1/receipts/" + key, [404])
-    require((root / "events").read_text().splitlines() == ["turn", "accept", "turn", "decline", "turn"],
+    require((root / "events").read_text().splitlines() ==
+            ["turn", "accept", "turn", "decline", "turn", "cancel", "turn", "accept", "turn"],
             "Se repitió una acción o se envió una decisión incorrecta")
     for path in (root / ".agcia-remote-receipts").glob("*/*"):
         require(b"PRIVADO" not in path.read_bytes(), "Contenido en el diario")

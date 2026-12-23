@@ -30,6 +30,14 @@ struct Pending {
     value: Value,
     expires: OffsetDateTime,
     deadline: Instant,
+    denial: Decision,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Decision {
+    Accept,
+    Decline,
+    Cancel,
 }
 
 fn field(value: &Value, max: usize) -> Option<&str> {
@@ -40,6 +48,39 @@ fn field(value: &Value, max: usize) -> Option<&str> {
                 c.is_control() || matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}')
             })
     })
+}
+
+// El contrato móvil ofrece dos botones. Nunca enviar una opción de sesión o
+// una enmienda aunque Codex las ofrezca junto a la aprobación de un solo uso.
+fn denial_for(choices: &Value) -> Option<Decision> {
+    if choices.is_null() {
+        return Some(Decision::Decline); // Perfil anterior sin lista explícita.
+    }
+    let mut accept = false;
+    let mut decline = false;
+    let mut cancel = false;
+    for choice in choices.as_array()? {
+        match choice.as_str() {
+            Some("accept") => accept = true,
+            Some("decline") => decline = true,
+            Some("cancel") => cancel = true,
+            Some("acceptForSession") => (),
+            None => {
+                let option = choice.as_object()?;
+                let amendment = option.get("acceptWithExecpolicyAmendment")?.as_object()?;
+                let args = amendment.get("execpolicy_amendment")?.as_array()?;
+                if option.len() != 1 || amendment.len() != 1 || !args.iter().all(Value::is_string) {
+                    return None;
+                }
+            }
+            _ => return None,
+        }
+    }
+    match (accept, decline, cancel) {
+        (true, true, _) => Some(Decision::Decline),
+        (true, false, true) => Some(Decision::Cancel),
+        _ => None,
+    }
 }
 
 impl Pending {
@@ -61,16 +102,21 @@ impl Pending {
                         | "commandActions"
                         | "approvalId"
                         | "proposedExecpolicyAmendment"
+                        | "environmentId"
+                        | "availableDecisions"
                 ) && !p[k].is_null()
             })
             || p.get("kind").is_some_and(|v| v != "command")
+            || p.get("environmentId")
+                .is_some_and(|v| !v.is_null() && v != "local")
         {
             return None;
         }
+        let denial = denial_for(&p["availableDecisions"])?;
         let command = field(&p["command"], 8192)?;
         let cwd = field(&p["cwd"], 1000)?;
         let reason = if p["reason"].is_null() || p["reason"] == "" {
-            ""
+            "Codex no indicó un motivo."
         } else {
             field(&p["reason"], 2000)?
         };
@@ -97,7 +143,8 @@ impl Pending {
             "approval_id":id,"provider":"codex","provider_version":VERSION,"target":target,
             "thread_id":thread,"item_id":item,"request_id":request,
             "action":"Ejecutar comando","command":command,"directory_label":cwd,
-            "scope":"Una ejecución en el directorio indicado","reason":reason,"risk":"unknown",
+            "scope":if denial == Decision::Cancel { "Una ejecución en el directorio indicado. Denegar interrumpe el turno." } else { "Una ejecución en el directorio indicado" },
+            "reason":reason,"risk":"unknown",
             "expires_at":at(expires),"status":"pending"
         });
         value["content_hash"] = json!(hash(json!([value, p]).to_string().as_bytes()));
@@ -106,6 +153,7 @@ impl Pending {
             value,
             expires,
             deadline,
+            denial,
         })
     }
 
@@ -207,16 +255,11 @@ impl Approvals {
         target: &Value,
         body: &[u8],
         key: &str,
-    ) -> Result<(Value, bool), Failure> {
+    ) -> Result<(Value, Decision), Failure> {
         let r: Resolution = serde_json::from_slice(body).map_err(|_| INVALID)?;
         if key != r.idempotency_key {
             return Err(INVALID);
         }
-        let accept = match r.decision.as_str() {
-            "approve_once" => true,
-            "deny" => false,
-            _ => return Err(INVALID),
-        };
         if self.review {
             return Err(CHANGED);
         }
@@ -244,8 +287,13 @@ impl Approvals {
         {
             return Err(CHANGED);
         }
+        let decision = match r.decision.as_str() {
+            "approve_once" => Decision::Accept,
+            "deny" => a.denial,
+            _ => return Err(INVALID),
+        };
         fresh(&r.confirmed_at)?;
-        Ok((self.pending.remove(i).rpc, accept))
+        Ok((self.pending.remove(i).rpc, decision))
     }
 }
 
@@ -254,7 +302,8 @@ mod tests {
     use super::*;
     fn event() -> Value {
         json!({"method":METHOD,"id":4,"params":{"threadId":"thread","turnId":"turn","itemId":"item","cwd":"/project",
-            "command":"cargo check","startedAtMs":OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000}})
+            "command":"cargo check","environmentId":"local","availableDecisions":["accept","decline"],
+            "startedAtMs":OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000}})
     }
     fn setup() -> (Approvals, Value, Value, String) {
         let target = json!({"turn_id":"turn"});
@@ -292,7 +341,10 @@ mod tests {
         );
         r["decision"] = json!("deny");
         let data = serde_json::to_vec(&r).unwrap();
-        assert_eq!(a.consume(&id, &t, &data, "key"), Ok((json!(4), false)));
+        assert_eq!(
+            a.consume(&id, &t, &data, "key"),
+            Ok((json!(4), Decision::Decline))
+        );
         assert_eq!(a.consume(&id, &t, &data, "key"), Err(RESOLVED));
         a.event(&event(), &t, "/project");
         assert_eq!(a.consume(&id, &t, &data, "key"), Err(CHANGED));
@@ -303,6 +355,21 @@ mod tests {
             ("networkApprovalContext", json!({})),
             ("additionalPermissions", json!({})),
             ("kind", json!("stdin")),
+            ("environmentId", json!("remote")),
+            ("availableDecisions", json!(["accept"])),
+            ("availableDecisions", json!(["decline"])),
+            (
+                "availableDecisions",
+                json!(["accept", "cancel", {"applyNetworkPolicyAmendment":{"network_policy_amendment":{"action":"allow","host":"example.org"}}}]),
+            ),
+            ("availableDecisions", json!(["accept", 7, "cancel"])),
+            ("availableDecisions", json!(["acceptForSession", "cancel"])),
+            (
+                "availableDecisions",
+                json!(["accept", "cancel", {"acceptWithExecpolicyAmendment":{}}]),
+            ),
+            ("availableDecisions", json!([])),
+            ("availableDecisions", json!("accept")),
             ("command", Value::Null),
             ("cwd", json!("/elsewhere")),
             ("turnId", json!("different")),
@@ -323,6 +390,84 @@ mod tests {
             Err(CHANGED)
         );
     }
+
+    #[test]
+    fn accepts_local_event_and_legacy_optional_decisions() {
+        let target = json!({"turn_id":"turn"});
+        let mut e = event();
+        for (environment, decisions, expected) in [
+            (Value::Null, Value::Null, Decision::Decline),
+            (
+                json!("local"),
+                json!(["accept", "cancel", "decline"]),
+                Decision::Decline,
+            ),
+            (
+                json!("local"),
+                json!(["accept", "decline"]),
+                Decision::Decline,
+            ),
+            (
+                json!("local"),
+                json!(["accept", {"acceptWithExecpolicyAmendment":{"execpolicy_amendment":["touch"]}}, "cancel"]),
+                Decision::Cancel,
+            ),
+        ] {
+            e["params"]["environmentId"] = environment;
+            e["params"]["availableDecisions"] = decisions;
+            let mut a = Approvals::default();
+            a.event(&e, &target, "/project");
+            assert_eq!(a.pending.len(), 1);
+            assert!(!a.review_on_pc());
+            let pending = &a.pending[0];
+            assert_eq!(pending.value["reason"], "Codex no indicó un motivo.");
+            let request = json!({"idempotency_key":"key","target":target,"provider":"codex","provider_version":VERSION,
+                "thread_id":"thread","item_id":"item","request_id":"4","expected_content_hash":pending.value["content_hash"],
+                "decision":"deny","confirmed_at":at(OffsetDateTime::now_utc())});
+            let id = pending.value["approval_id"].as_str().unwrap().to_owned();
+            assert_eq!(
+                a.consume(&id, &target, request.to_string().as_bytes(), "key"),
+                Ok((json!(4), expected))
+            );
+        }
+        e["params"].as_object_mut().unwrap().remove("environmentId");
+        e["params"]
+            .as_object_mut()
+            .unwrap()
+            .remove("availableDecisions");
+        let mut a = Approvals::default();
+        a.event(&e, &target, "/project");
+        assert_eq!(a.pending.len(), 1);
+        assert!(!a.review_on_pc());
+    }
+
+    #[test]
+    fn provider_options_are_bound_to_the_reviewed_request() {
+        let target = json!({"turn_id":"turn"});
+        let mut e = event();
+        let original = Pending::from_event(&e, &target, "/project").unwrap();
+        e["params"]["availableDecisions"] = json!(["accept", "decline", "cancel"]);
+        let changed = Pending::from_event(&e, &target, "/project").unwrap();
+        assert_eq!(original.value["approval_id"], changed.value["approval_id"]);
+        assert_eq!(original.denial, changed.denial);
+        assert_ne!(
+            original.value["content_hash"],
+            changed.value["content_hash"]
+        );
+    }
+
+    #[test]
+    fn cancel_scope_warns_that_denial_interrupts_turn() {
+        let mut e = event();
+        e["params"]["availableDecisions"] = json!(["accept", "cancel"]);
+        let mut a = Approvals::default();
+        a.event(&e, &json!({"turn_id":"turn"}), "/project");
+        assert_eq!(
+            a.pending[0].value["scope"],
+            "Una ejecución en el directorio indicado. Denegar interrumpe el turno."
+        );
+    }
+
     #[test]
     fn expiry_or_resolution_invalidates_before_dispatch() {
         let (mut a, t, r, id) = setup();

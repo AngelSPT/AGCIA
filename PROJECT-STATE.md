@@ -1,6 +1,6 @@
 # Estado del proyecto — gestor-multiproyecto
 
-**Feature activa:** v1.15 — Árbol de archivos independiente de las reglas de Git (195)
+**Feature activa:** AGCIA Remote — Corrección de decisiones con Codex 0.180.0 (194)
 **Fase:** completado
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
@@ -206,7 +206,7 @@
 | 191 | [AGCIA Remote en Desktop](docs/stories/191-agcia-remote.md) | completada | FR-129 a FR-131 y NFR-12. [QA aprobada](docs/qa/191.md). Emparejamiento manual, lectura local de un proyecto, revocación y seguimiento de Mobile. |
 | 192 | [Verificar el destino de AGCIA Remote](docs/stories/192-agcia-remote-qr.md) | completada | FR-132, FR-133 y NFR-13. [QA aprobada](docs/qa/192.md). Invitación QR opcional y ensayo HTTPS en loopback para S4b. |
 | 193 | [Preparar el puerto antes de emitir el QR](docs/stories/193-agcia-remote-preparacion.md) | completada | FR-134, FR-135 y NFR-14. [QA aprobada](docs/qa/193.md). Emisión diferida y ensayo local Windows → WSL para S4c. |
-| 194 | [Acciones de Codex en Desktop](docs/stories/194-acciones-codex.md) | completada | FR-136 a FR-138 y NFR-15. [QA aprobada](docs/qa/194.md). Hilo efímero, recibos y decisiones de un uso. APK de lectura. |
+| 194 | [Acciones de Codex en Desktop](docs/stories/194-acciones-codex.md) | completada | FR-136 a FR-138 y NFR-15. [QA aprobada](docs/qa/194.md). Solicitudes locales de Codex 0.180.0, denegación con interrupción y recibos. Pendiente repetir las decisiones en el teléfono. |
 | 195 | [Árbol completo y recarga](docs/stories/195-arbol-completo.md) | completada | FR-139, FR-140 y NFR-16. [QA aprobada](docs/qa/195.md). Visibilidad independiente de Git, vigilancia de subcarpetas y recarga manual. |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
@@ -350,6 +350,12 @@ olders.json`; tope de recientes 10.
 - Notas de consumo de cuota: —
 
 ## Última sesión
+
+- Fecha: 2026-12-23
+- Resumen — Se corrigió la [historia 194](docs/qa/194.md) tras probar el piloto Android. El teléfono permitió enviar un turno real, pero Desktop rechazaba los campos de entorno y opciones de decisión. Ahora se comprueban ambos y el alcance avisa si denegar interrumpe el turno. Pasaron 42 pruebas unitarias, Clippy, contrato, acciones simuladas y QR. Un cliente firmado local denegó una solicitud de Codex real. El recibo se cerró y la sesión quedó disponible. La ruta temporal se cerró tras la prueba con el teléfono.
+- Siguiente paso — Volver a vincular la APK piloto de Codex en un proyecto de prueba y comprobar denegación, aprobación de un uso, recuperación de recibos tras desconexión y revocación desde el teléfono.
+
+### Cierre de la historia 195
 
 - Fecha: 2026-12-23
 - Resumen — La [historia 195](docs/qa/195.md) corrige el árbol de todos los proyectos. Las reglas de Git solo aportan marcas. Los cambios externos bajo carpetas ignoradas llegan al árbol y F5 conserva la misma visibilidad. La comparación de solo lectura en el proyecto de fotografía encontró las 5079 entradas presentes en ese momento. Pasaron las pruebas específicas en WSL y Windows. La configuración de la versión anterior quedó con `hide_ignored = false`.

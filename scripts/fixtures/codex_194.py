@@ -51,18 +51,25 @@ def run():
             turn = {"id": f"turn-{number}", "status": "inProgress"}
             emit(id=frame["id"], result={"turn": turn})
             emit(method="turn/started", params={"threadId": thread, "turn": turn})
+            # Codex 0.180.0 puede ofrecer cancel como única forma de denegar.
+            amendment = ["echo", "PRIVADO"]
+            choices = ["accept", {"acceptWithExecpolicyAmendment": {"execpolicy_amendment": amendment}}, "cancel"]
+            if text["text"] == "Segundo":
+                choices.append("decline")
             emit(id=rpc, method="item/commandExecution/requestApproval", params={
                 "threadId": thread, "turnId": turn["id"], "itemId": f"item-{number}",
                 "cwd": cwd, "command": "echo PRIVADO", "reason": "Ejemplo",
+                "environmentId": "local", "availableDecisions": choices,
+                "commandActions": [], "proposedExecpolicyAmendment": amendment,
                 "kind": "command", "startedAtMs": int(time.time() * 1000),
             })
         else:
             assert method is None and frame["id"] == rpc
             decision = frame["result"]["decision"]
-            assert decision in ("accept", "decline")
+            assert decision in ("accept", "decline", "cancel") and decision in choices
             record(decision)
             emit(method="serverRequest/resolved", params={"threadId": thread, "requestId": rpc})
-            turn["status"] = "completed"
+            turn["status"] = "interrupted" if decision == "cancel" else "completed"
             emit(method="turn/completed", params={"threadId": thread, "turn": turn})
 
 
