@@ -209,7 +209,7 @@
 | 194 | [Acciones de Codex en Desktop](docs/stories/194-acciones-codex.md) | completada | FR-136 a FR-138 y NFR-15. [QA aprobada](docs/qa/194.md). Emparejamiento, recibos, denegación, aprobación de un uso y revocación comprobados desde Android con Codex 0.180.0. |
 | 195 | [Árbol completo y recarga](docs/stories/195-arbol-completo.md) | completada | FR-139, FR-140 y NFR-16. [QA aprobada](docs/qa/195.md). Visibilidad independiente de Git, vigilancia de subcarpetas y recarga manual. |
 | 196 | [Remote en Desktop](docs/stories/196-remote-desktop.md) | completada | FR-141, FR-142 y NFR-17. [QA aprobada](docs/qa/196.md). Panel de emparejamiento, permisos y revocación para el proyecto WSL activo. |
-| 197 | [Respuesta de Codex para Android](docs/stories/197-respuesta-codex.md) | completada | FR-143, FR-144 y NFR-18. [QA aprobada](docs/qa/197.md). Lectura opcional del último resultado y [encargo al agente Android](AGCIA-REMOTE-ANDROID.md). |
+| 197 | [Respuesta de Codex para Android](docs/stories/197-respuesta-codex.md) | completada | FR-143, FR-144 y NFR-18. [QA aprobada](docs/qa/197.md). Desktop y ayudante de `fc7fb3f` instalados. [Encargo Android](AGCIA-REMOTE-ANDROID.md) revisado con el piloto 0.3.0. |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
@@ -354,6 +354,12 @@ olders.json`; tope de recientes 10.
 - Notas de consumo de cuota: —
 
 ## Última sesión
+
+- Fecha: 2026-12-23
+- Resumen — Se instaló la compilación release de Desktop `fc7fb3f` en Windows y el ayudante en Ubuntu con respaldos. Se cotejaron ambos binarios y se probó la integración local con Codex simulado. Se dejó abierta la sesión anterior. En Android `604d1d3` se revisaron el código, los informes de 115 pruebas JVM y la APK 0.3.0, cuya firma coincide con los pilotos de Codex previos. La reconexión persistente sigue en simulación.
+- Siguiente paso — Reabrir AGCIA y probar el panel con el piloto 0.3.0 en un teléfono autorizado. Verificar la respuesta de Codex, los avisos, Recientes y la batería. El seguimiento en segundo plano se limita a 27 segundos por autenticación y el vínculo dura hasta cinco minutos.
+
+### Respuesta final de la historia 197
 
 - Fecha: 2026-12-23
 - Resumen — La [historia 197](docs/qa/197.md) incorpora el consentimiento para compartir la última respuesta de Codex y la lectura firmada vinculada al turno y la generación. Se verificó en laboratorio con Codex simulado y el ayudante GNU empaquetado. La compilación de Windows pasó la comprobación de Cargo. Android ya registró S4e como aprobada. Se entregó el [encargo para continuar el piloto](AGCIA-REMOTE-ANDROID.md).
