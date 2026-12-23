@@ -339,6 +339,27 @@ Un perfil AVD guardado puede aparecer aunque el emulador esté apagado. En la li
 
 Pulsa **Actualizar** después de conectar un teléfono, crear un perfil o corregir el entorno. Pulsa **Esc** para cerrar. AGCIA consulta Android al abrir el panel y al actualizarlo. No mantiene un sondeo periódico en segundo plano.
 
+### Iniciar un emulador
+
+Busca el nombre del perfil en **Perfiles virtuales (AVD)** y pulsa **Iniciar…**. Revisa el nombre antes de confirmar. El emulador se abre en su propia ventana de Windows. AGCIA comprueba la aceleración, busca el perfil entre los emuladores activos y verifica en su misma serie que Android terminó de arrancar. Si la espera vence, revisa la ventana del emulador antes de reintentar.
+
+Cerrar el panel mantiene el emulador en marcha. Puedes cerrarlo desde su propia ventana. Para ver los cambios en la lista de ADB, pulsa **Actualizar**.
+
+### Compilar y probar
+
+Estas acciones usan el Gradle Wrapper de la raíz. No requieren un teléfono ni un emulador conectado.
+
+| Acción | Tarea de Gradle | Resultado esperado |
+| --- | --- | --- |
+| **Compilar debug** | `assembleDebug` | Compila la variante de depuración. En un proyecto con módulo `app` la APK suele quedar en `app/build/outputs/apk/debug/`. |
+| **Pruebas unitarias** | `testDebugUnitTest` | Ejecuta pruebas locales de la variante debug. Comprueba si Gradle encontró pruebas o informó `NO-SOURCE`. |
+
+Revisa la carpeta, el entorno y el comando. **Confirma únicamente si confías en el proyecto.** El wrapper, los complementos y los scripts de Gradle ejecutan código con tus permisos y pueden descargar dependencias. Pulsa **Confirmar** o `Ctrl+Enter` para empezar. Antes de iniciar, puedes cancelar con `Esc`. Cambiar de proyecto anula la confirmación pendiente.
+
+En Windows, si la ruta del proyecto o del JDK (`JAVA_HOME`) contiene `&` o `^`, AGCIA bloquea la ejecución porque `gradlew.bat` puede interpretar esos caracteres como parte de una orden. Usa una carpeta sin esos caracteres y vuelve a abrirla. Los espacios sí se admiten. Para el proceso de compilación, AGCIA puede completar `JAVA_HOME` y `ANDROID_HOME` con las ubicaciones detectadas cuando están vacías.
+
+Tras confirmar puedes seguir usando tus terminales y agentes. Vuelve al panel Android del mismo proyecto para revisar el resultado y el tramo final de la salida. Si el proyecto usa variantes personalizadas, consulta las tareas disponibles en su documentación. La instalación de la APK en un dispositivo se hace por separado.
+
 ## Panel de sesiones y permisos
 
 La pestaña fija **Panel** (la primera) muestra una tarjeta por cada proyecto abierto con el estado de sus sesiones de agentes: trabajando, esperando un permiso, esperando respuesta, terminado (esperando entrada) o con error. Se alimenta de los *hooks* oficiales de los agentes soportados (instalados por el ayudante de AGCIA en WSL), sin sondeo oculto y sin leer la pantalla de la terminal.

@@ -1,15 +1,9 @@
 use super::*;
-use crate::diagnose_with;
+use crate::{diagnose_with, script as tool};
 use std::{
     fs,
     os::unix::fs::{symlink, PermissionsExt},
 };
-
-fn tool(path: &Path, code: &str) {
-    fs::create_dir_all(path.parent().unwrap()).unwrap();
-    fs::write(path, format!("#!/bin/sh\n{code}\n")).unwrap();
-    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
-}
 
 fn fixture(dir: &Path) -> (Windows, PathBuf) {
     let sdk = dir.join("SDK & equipo $()");

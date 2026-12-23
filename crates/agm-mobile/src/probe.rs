@@ -57,6 +57,35 @@ impl Windows {
         Err(format!("No se encontró {rel} externo en ANDROID_HOME, ANDROID_SDK_ROOT o %LOCALAPPDATA%/Android/Sdk"))
     }
 
+    pub(super) fn wsl(&self, root: &Root) -> Result<PathBuf, String> {
+        self.wsl
+            .as_ref()
+            .and_then(|p| external(root, p))
+            .ok_or_else(|| "No se encontró %SystemRoot%/System32/wsl.exe".into())
+    }
+
+    pub(super) fn cmd(root: &Root) -> Result<PathBuf, String> {
+        var("SystemRoot")
+            .and_then(|p| external(root, &p.join("System32/cmd.exe")))
+            .ok_or_else(|| "No se encontró %SystemRoot%/System32/cmd.exe".into())
+    }
+
+    pub(super) fn jdk(&self, root: &Root) -> Option<&PathBuf> {
+        self.jdks.iter().find(|p| {
+            external_path(root, p).is_some()
+                && p.join("bin/java.exe").is_file()
+                && p.join("bin/javac.exe").is_file()
+        })
+    }
+
+    pub(super) fn sdk(&self, root: &Root) -> Option<&PathBuf> {
+        self.sdks.iter().find(|p| {
+            external_path(root, p).is_some()
+                && p.join("platforms").is_dir()
+                && p.join("build-tools").is_dir()
+        })
+    }
+
     pub(super) fn build_checks(&self, root: &Root) -> Vec<Check> {
         let (gradle, wrapper, jdk, sdk, jdk_search, sdk_search) = match root {
             Root::Local { path } => {
@@ -71,21 +100,11 @@ impl Windows {
                 } else {
                     ""
                 };
-                let jdk = self.jdks.iter().find(|p| {
-                    external_path(root, p).is_some()
-                        && p.join("bin/java.exe").is_file()
-                        && p.join("bin/javac.exe").is_file()
-                });
-                let sdk = self.sdks.iter().find(|p| {
-                    external_path(root, p).is_some()
-                        && p.join("platforms").is_dir()
-                        && p.join("build-tools").is_dir()
-                });
                 (
                     files,
                     wrapper.into(),
-                    display(jdk),
-                    display(sdk),
+                    display(self.jdk(root)),
+                    display(self.sdk(root)),
                     "JAVA_HOME o Android Studio/jbr",
                     "ANDROID_HOME, ANDROID_SDK_ROOT o %LOCALAPPDATA%/Android/Sdk",
                 )
@@ -148,11 +167,7 @@ impl Windows {
     }
 
     fn wsl_checks(&self, root: &Root, distro: &str, path: &str) -> Result<[String; 4], String> {
-        let wsl = self
-            .wsl
-            .as_ref()
-            .and_then(|p| external(root, p))
-            .ok_or("No se encontró %SystemRoot%/System32/wsl.exe")?;
+        let wsl = self.wsl(root)?;
         let script = include_str!("probe.sh").replace("\r\n", "\n");
         let argv = [
             "/bin/bash",

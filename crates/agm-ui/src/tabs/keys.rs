@@ -172,6 +172,10 @@ impl WorkspaceView {
         }
         let ks = &ev.keystroke;
         let m = &ks.modifiers;
+        if self.android_key(ks, cx) {
+            cx.stop_propagation();
+            return;
+        }
         // Android no toma el foco. Solo Esc sin modificadores cierra el panel,
         // una vez que los menús y diálogos han tenido prioridad.
         if ks.key == "escape" && !m.modified() && self.close_android(cx) {

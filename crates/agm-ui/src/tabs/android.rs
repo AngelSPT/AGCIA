@@ -2,9 +2,12 @@
 //! foco donde lo devolvió la paleta. El motor solo corre tras una orden expresa.
 use super::*;
 use crate::scrollbar::{scrollbar, ScrollbarState};
-use agm_mobile::Report;
+use agm_mobile::{gradle, Report};
 use agm_theme::Theme;
 use std::cell::OnceCell;
+
+mod actions;
+use actions::{Job, Plan};
 
 #[derive(Clone, PartialEq, Eq)]
 struct Project {
@@ -18,6 +21,7 @@ struct Panel {
     result: Option<Result<Report, String>>,
     scroll: ScrollHandle,
     bar: OnceCell<ScrollbarState>,
+    confirmation: Option<(Arc<Plan>, ModalGuard)>,
 }
 
 #[derive(Default)]
@@ -25,6 +29,8 @@ pub(super) struct Android {
     panel: Option<Panel>,
     /// Sigue ocupado si el usuario cierra el panel antes de que el motor termine.
     running: bool,
+    /// El panel es efímero. Los procesos y sus resultados pertenecen al proyecto.
+    jobs: Vec<Job>,
 }
 
 impl Android {
@@ -41,6 +47,7 @@ impl Android {
             result: None,
             scroll: ScrollHandle::new(),
             bar: OnceCell::new(),
+            confirmation: None,
         });
     }
 
@@ -94,6 +101,9 @@ impl WorkspaceView {
                 self.android.panel = None;
             } else {
                 self.android.retain_project(self.android_project().as_ref());
+                if self.gate.holders() != 1 {
+                    self.android.cancel();
+                }
             }
         }
     }
@@ -138,7 +148,7 @@ impl WorkspaceView {
         let panel = self.android.panel.as_ref()?;
         let t = cx.theme();
         let c = th::color;
-        let ready = panel.result.is_some();
+        let ready = panel.result.is_some() && panel.confirmation.is_none();
         let header = div()
             .flex_none()
             .flex()
@@ -191,12 +201,10 @@ impl WorkspaceView {
             .flex_col()
             .gap(px(t.space.s3))
             .p(px(t.space.s4));
-        if let Some(p) = &panel.project {
-            content = content.child(
-                div()
-                    .flex_none()
-                    .child(format!("Carpeta de compilación · {}", p.root.path())),
-            );
+        if let Some((plan, _)) = &panel.confirmation {
+            content = content.child(self.android_confirmation(plan, cx));
+        } else if let Some(p) = &panel.project {
+            content = content.child(self.android_actions(p, cx));
             content = match &panel.result {
                 None => content.child(div().text_color(c(t.status.working.fg)).child(
                     "Comprobando el proyecto y los dispositivos… Puedes seguir trabajando.",
@@ -209,7 +217,7 @@ impl WorkspaceView {
                 Some(Ok(report)) => {
                     let wide = f32::from(window.viewport_size().width)
                         >= t.widths.card_min * 2.0 + t.space.s4 * 3.0;
-                    content.child(report_view(report, wide, t))
+                    content.child(report_view(report, wide, t, self.avd_list(report, p, cx)))
                 }
             };
         } else {
@@ -218,7 +226,7 @@ impl WorkspaceView {
         Some(
             th::text(div(), t.text.base)
                 .flex_none()
-                .h(relative(0.42))
+                .h_2_5()
                 .w_full()
                 .flex()
                 .flex_col()
@@ -249,7 +257,7 @@ fn environment(root: &Root) -> String {
     }
 }
 
-fn report_view(report: &Report, wide: bool, t: &Theme) -> Div {
+fn report_view(report: &Report, wide: bool, t: &Theme, avds: Div) -> Div {
     let c = th::color;
     let section = |title: &'static str| {
         div()
@@ -293,12 +301,7 @@ fn report_view(report: &Report, wide: bool, t: &Theme) -> Div {
         .flex()
         .flex_col()
         .gap(px(t.space.s4))
-        .child(section("Perfiles virtuales (AVD)").child(list_view(
-            &report.avds,
-            "No hay perfiles configurados en Windows.",
-            Clone::clone,
-            t,
-        )))
+        .child(section("Perfiles virtuales (AVD)").child(avds))
         .child(section("Dispositivos ADB").child(list_view(
             &report.devices,
             "No hay dispositivos conectados.",

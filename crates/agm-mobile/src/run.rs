@@ -1,13 +1,13 @@
 //! El servidor de ADB puede heredar las tuberías. Leer solo los bytes disponibles
 //! hasta la salida del proceso propio evita esperar EOF o abandonar hilos lectores.
 use std::io::{self, PipeReader, Read};
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 const CAP: usize = 64 * 1024;
 
 #[cfg(windows)]
-fn available(pipe: &PipeReader) -> io::Result<usize> {
+pub(super) fn available(pipe: &PipeReader) -> io::Result<usize> {
     use std::{os::windows::io::AsRawHandle, ptr::null_mut};
     use windows_sys::Win32::System::Pipes::PeekNamedPipe;
     let mut n = 0;
@@ -32,7 +32,7 @@ fn available(pipe: &PipeReader) -> io::Result<usize> {
 }
 
 #[cfg(unix)]
-fn available(pipe: &PipeReader) -> io::Result<usize> {
+pub(super) fn available(pipe: &PipeReader) -> io::Result<usize> {
     use std::os::fd::AsRawFd;
     let mut n: libc::c_int = 0;
     // SAFETY: descriptor abierto y puntero al entero que espera FIONREAD.
@@ -57,7 +57,11 @@ pub(super) fn capture(cmd: Command) -> Result<String, String> {
     run(cmd, Duration::from_secs(5)).map_err(|e| e.to_string())
 }
 
-fn run(mut cmd: Command, timeout: Duration) -> io::Result<String> {
+pub(super) fn process(
+    mut cmd: Command,
+    timeout: Option<Duration>,
+    mut read: impl FnMut(&mut PipeReader, &mut PipeReader) -> io::Result<usize>,
+) -> io::Result<ExitStatus> {
     let (mut out, stdout) = io::pipe()?;
     let (mut err, stderr) = io::pipe()?;
     let mut child = cmd
@@ -67,18 +71,28 @@ fn run(mut cmd: Command, timeout: Duration) -> io::Result<String> {
         .spawn()?;
     drop(cmd);
     let start = Instant::now();
-    let (mut text, mut diagnostic) = (Vec::new(), Vec::new());
-    let status = loop {
+    // Las compilaciones pueden pasar minutos sin escribir. Tras cada ráfaga
+    // volvemos a una espera corta. Las consultas breves conservan sus 3 ms.
+    const MIN_WAIT: Duration = Duration::from_millis(3);
+    let mut wait = MIN_WAIT;
+    loop {
         let result = child.try_wait().and_then(|status| {
-            let n = drain(&mut out, &mut text)? + drain(&mut err, &mut diagnostic)?;
+            let n = read(&mut out, &mut err)?;
             Ok((status, n))
         });
         let failure = match result {
-            Ok((Some(status), _)) => break status,
-            Ok(_) if start.elapsed() >= timeout => io::Error::other("Tiempo de espera agotado"),
+            Ok((Some(status), _)) => return Ok(status),
+            Ok(_) if timeout.is_some_and(|limit| start.elapsed() >= limit) => {
+                io::Error::other("Tiempo de espera agotado")
+            }
             Ok((None, n)) => {
                 if n == 0 {
-                    std::thread::sleep(Duration::from_millis(3));
+                    std::thread::sleep(wait);
+                    if timeout.is_none() {
+                        wait = (wait * 2).min(Duration::from_millis(32));
+                    }
+                } else {
+                    wait = MIN_WAIT;
                 }
                 continue;
             }
@@ -87,7 +101,14 @@ fn run(mut cmd: Command, timeout: Duration) -> io::Result<String> {
         let _ = child.kill();
         child.wait()?;
         return Err(failure);
-    };
+    }
+}
+
+fn run(cmd: Command, timeout: Duration) -> io::Result<String> {
+    let (mut text, mut diagnostic) = (Vec::new(), Vec::new());
+    let status = process(cmd, Some(timeout), |out, err| {
+        Ok(drain(out, &mut text)? + drain(err, &mut diagnostic)?)
+    })?;
     if !status.success() || (text.is_empty() && !diagnostic.is_empty()) {
         let bytes = if diagnostic.is_empty() {
             &text

@@ -21,7 +21,7 @@ Por ejemplo, puedes dejar a Codex revisando un cambio en un proyecto, ejecutar p
 - **Retomar el trabajo.** Las terminales se ejecutan en un servidor de tmux propio. Puedes cerrar la ventana y volver a conectarte mientras las sesiones sigan vivas.
 - **Editar código.** AGCIA detecta la sintaxis y propone nombres del código, palabras clave y sugerencias de frameworks. Pulsa `Ctrl+Espacio` para [autocompletar](docs/manual-usuario.md#autocompletar-código) y `Tab` para aceptar. Puedes elegir entre [nueve temas](docs/manual-usuario.md#temas) y [comparar las cuatro paletas musicales](docs/qa/187.md#capturas-de-windows).
 - **Revisar cambios.** Busca en todo el proyecto, abre una ruta de la terminal con `Ctrl+clic`, compara ediciones externas y revisa las diferencias de Git antes de hacer un commit.
-- **Desarrollar para Android.** Abre la paleta con `Ctrl+Shift+P` y busca [Android](docs/manual-usuario.md#desarrollo-android). Comprueba el entorno de compilación, los perfiles de emulador y los dispositivos conectados. Las herramientas Android son opcionales y se consultan a petición.
+- **Desarrollar para Android.** Abre la paleta con `Ctrl+Shift+P` y busca [Android](docs/manual-usuario.md#desarrollo-android). Comprueba el entorno, inicia un emulador de Windows, compila en modo debug o ejecuta pruebas unitarias. Las herramientas Android son opcionales y se consultan a petición.
 - **Coordinar agentes.** Consulta el historial, reanuda conversaciones compatibles y envía instrucciones a varias sesiones. Las colas y los datos de uso dependen de la integración de cada agente.
 
 <details>

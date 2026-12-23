@@ -1,7 +1,7 @@
 # Estado del proyecto — gestor-multiproyecto
 
 **Feature activa:** v1.10 — Desarrollo Android en AGCIA Desktop (189–190)
-**Fase:** stories
+**Fase:** completado
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
 <!-- Este archivo es la memoria del proyecto entre sesiones de Claude Code.  -->
@@ -202,7 +202,7 @@
 | 187 | [Editor y temas musicales](docs/manual-usuario.md#autocompletar-código) | completada | Desarrollo directo. Detección de sintaxis, autocompletado local y cuatro temas. [QA aprobada y capturas](docs/qa/187.md). |
 | 188 | [Paleta de Man's Best Friend](docs/qa/188.md) | completada | Colores tomados de la portada facilitada. QA aprobada y comprobación visual en Windows. Se conservan los otros ocho temas. |
 | 189 | [Diagnóstico Android y dispositivos](docs/stories/189-android-diagnostico.md) | completada | FR-125, FR-126 y NFR-11. [QA aprobada](docs/qa/189.md) en Windows y WSL. |
-| 190 | [Iniciar un AVD, compilar y probar](docs/stories/190-android-acciones.md) | pendiente | FR-127, FR-128 y NFR-11. Depende de la 189. |
+| 190 | [Iniciar un AVD, compilar y probar](docs/stories/190-android-acciones.md) | completada | FR-127, FR-128 y NFR-11. [QA aprobada](docs/qa/190.md). Arranque de AVD y tareas Gradle confirmadas. |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
@@ -335,6 +335,12 @@ olders.json`; tope de recientes 10.
 - Notas de consumo de cuota: —
 
 ## Última sesión
+
+- Fecha: 2026-12-22
+- Resumen — Primera entrega de Android en AGCIA Desktop. La [historia 189](docs/qa/189.md) quedó en `25f6ca3`. La [190](docs/qa/190.md) añade el arranque confirmado de un perfil externo, la comprobación de su serie y estado de arranque, compilación de depuración y pruebas unitarias con resultados por proyecto. Verificación real en Windows con una app y un AVD temporales. Pasaron 1.402 pruebas de regresión en WSL, con 9 omitidas. Se mantiene la instalación del usuario. [AGCIA Remote](prompt.md) tiene un encargo independiente.
+- Siguiente paso — Probar el panel con un proyecto habitual y medir la respuesta del editor. La siguiente entrega prevista en el [PRD §9](docs/prd.md) contempla elegir módulo, variante y dispositivo para instalar y lanzar la APK.
+
+### Cierre de la historia 189
 
 - Fecha: 2026-12-22
 - Resumen — Se preparó el [encargo de AGCIA Remote](prompt.md) en el commit local `297486a`. Se completó el diagnóstico Android de Desktop bajo demanda, con perfiles AVD, dispositivos ADB y entornos separados de Windows y WSL. [QA 189](docs/qa/189.md) aprobó la historia. El equipo dispone de WHPX y un AVD. Faltan el JDK y el SDK de Linux en el entorno consultado.

@@ -3,6 +3,8 @@ use agm_core::tree::Root;
 use agm_git::proc::command;
 use std::path::PathBuf;
 
+pub mod emulator;
+pub mod gradle;
 mod probe;
 mod run;
 
@@ -156,6 +158,26 @@ fn parse_accel(text: &str) -> Result<String, String> {
     } else {
         Err(detail.into())
     }
+}
+
+// Al hacer fork en paralelo, otro test podría heredar un descriptor abierto
+// para escritura y provocar ETXTBSY en exec. Solo el hijo abre el archivo.
+#[cfg(all(test, unix))]
+fn script(path: &std::path::Path, text: &str) {
+    use std::{fs, os::unix::fs::PermissionsExt};
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    assert!(command("/bin/sh")
+        .args([
+            "-c",
+            r#"printf '%s\n' '#!/bin/sh' "$2" > "$1""#,
+            "write-fixture"
+        ])
+        .arg(path)
+        .arg(text)
+        .status()
+        .unwrap()
+        .success());
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
 }
 
 #[cfg(test)]
