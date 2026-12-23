@@ -1,16 +1,11 @@
-//! Filtro del árbol (story 114, FR-89 b): preferencias globales («Ocultar ignorados» y patrones ocultos, que son las de
-//! `config.toml`) y teclado del filtro por nombre. El predicado y la evaluación viven en `agm_core::treefilter` (puros);
-//! aquí solo hay estado compartido entre todas las pestañas y la clasificación de teclas (con test de colisiones).
-//!
-//! Compartido = un `static` con generación: cada `TreeView` compara la generación al pintar y, si cambió, reaplica el filtro a
-//! su modelo (y avisa al hilo del árbol de «mostrar ignorados»). Así un cambio desde Ajustes, desde el ojo de la cabecera o
-//! desde `config.toml` llega a todas las pestañas sin recorrerlas ni mantener suscripciones.
+//! Patrones de AGCIA y teclado del filtro por nombre. Cada vista reaplica el
+//! filtro a su modelo al cambiar la generación de las preferencias compartidas.
+//! El estado de Git solo afecta al estilo de una entrada del árbol.
 use agm_core::treefilter::{PatternSet, TreeFilter};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 
-static HIDE_IGNORED: AtomicBool = AtomicBool::new(true);
 static GEN: AtomicU64 = AtomicU64::new(1);
 
 /// Patrones ocultos: los globales (`hidden_patterns`) y, por proyecto (story 124), los de `[projects."<ruta>"]`. De cada
@@ -39,20 +34,6 @@ impl Patterns {
 }
 
 static PATTERNS: RwLock<Option<Patterns>> = RwLock::new(None);
-
-/// «Ocultar ignorados» (por defecto sí).
-pub fn hide_ignored() -> bool {
-    HIDE_IGNORED.load(Ordering::Relaxed)
-}
-
-/// Fija «Ocultar ignorados». Devuelve si cambió (y entonces sube la generación).
-pub fn set_hide_ignored(on: bool) -> bool {
-    if HIDE_IGNORED.swap(on, Ordering::Relaxed) == on {
-        return false;
-    }
-    GEN.fetch_add(1, Ordering::Relaxed);
-    true
-}
 
 /// Patrones ocultos efectivos del proyecto `project` (clave de `settings::project_fold`): globales + los del proyecto.
 pub fn patterns_for(project: &str) -> Arc<PatternSet> {
@@ -123,19 +104,6 @@ pub fn set_project_patterns(project: &str, list: &[String]) -> bool {
     true
 }
 
-/// Valores de `config.toml` al arrancar (`None` = ausente: ocultar ignorados, sin patrones).
-pub fn init(
-    hide: Option<bool>,
-    patterns: Option<&[String]>,
-    projects: &std::collections::BTreeMap<String, Vec<String>>,
-) {
-    set_hide_ignored(hide.unwrap_or(true));
-    set_patterns(patterns.unwrap_or(&[]));
-    for (k, l) in projects {
-        set_project_patterns(k, l);
-    }
-}
-
 /// Generación de las preferencias (sube con cada cambio efectivo).
 pub fn generation() -> u64 {
     GEN.load(Ordering::Relaxed)
@@ -143,7 +111,7 @@ pub fn generation() -> u64 {
 
 /// El filtro efectivo: preferencias globales + patrones del proyecto + el texto de esta vista.
 pub fn current(query: &str, project: &str) -> TreeFilter {
-    TreeFilter::new(query, hide_ignored(), patterns_for(project))
+    TreeFilter::new(query, false, patterns_for(project))
 }
 
 /// Qué hace una tecla con el filtro.
@@ -285,16 +253,41 @@ mod tests {
     fn preferencias_globales_con_generacion() {
         let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
         // El estado es global (otros tests del crate no lo tocan): se restaura al final.
-        let (h0, p0) = (hide_ignored(), patterns().raw().to_vec());
+        let p0 = patterns().raw().to_vec();
         let g0 = generation();
-        assert!(set_hide_ignored(!h0));
-        assert!(!set_hide_ignored(!h0), "sin cambio no sube la generación");
         assert!(set_patterns(&["*.log".into(), "{roto".into()]));
         assert_eq!(patterns().raw(), ["*.log"]);
         assert!(!set_patterns(&["*.log".into()]));
-        assert!(generation() >= g0 + 2);
+        assert_eq!(generation(), g0 + 1);
         assert!(current("ab", "x").has_query());
-        set_hide_ignored(h0);
+        set_patterns(&p0);
+    }
+
+    #[test]
+    fn ignorados_visibles_incluso_con_configuracion_antigua() {
+        let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
+        let p0 = patterns().raw().to_vec();
+        let (cfg, issues) = agm_core::settings::parse_config(
+            r#"hide_ignored = true
+               hidden_patterns = ["*.tmp"]
+               [projects."/t195/a"]
+               hidden_patterns = ["cache/"]"#,
+        );
+        assert!(issues.is_empty());
+        crate::init_tree_filter(&cfg);
+        for project in ["/t195/a", "/t195/b"] {
+            let filter = current("foto", project);
+            assert!(filter.visible("salidas", "salidas", true, true));
+            assert!(filter.visible("foto.jpg", "salidas/foto.jpg", false, true));
+            assert!(filter.matches("Foto.jpg"));
+            assert!(!filter.matches("retrato.jpg"));
+            assert!(!filter.visible("foto.tmp", "salidas/foto.tmp", false, true));
+            assert_eq!(
+                filter.visible("cache", "cache", true, true),
+                project == "/t195/b"
+            );
+        }
+        set_project_patterns("/t195/a", &[]);
         set_patterns(&p0);
     }
 

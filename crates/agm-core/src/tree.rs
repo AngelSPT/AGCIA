@@ -1818,6 +1818,18 @@ pub fn spawn_tree_full(
     spawn_tree_ignored(root, pool, notify, on_fs, on_paths, false)
 }
 
+/// Árbol del explorador. Git aporta marcas visuales, nunca decide la visibilidad.
+/// Otros consumidores del protocolo pueden solicitar el recorrido filtrado.
+pub fn spawn_project_tree(
+    root: Root,
+    pool: Arc<HelperPool>,
+    notify: Arc<dyn Fn() + Send + Sync>,
+    on_fs: Option<Arc<dyn Fn() + Send + Sync>>,
+    on_paths: Option<OnPaths>,
+) -> TreeHandle {
+    spawn_tree_ignored(root, pool, notify, on_fs, on_paths, true)
+}
+
 /// Como [`spawn_tree_full`] con el estado inicial de «mostrar ignorados» (story 113); se cambia luego con
 /// [`TreeHandle::set_show_ignored`].
 pub fn spawn_tree_ignored(
@@ -1940,7 +1952,7 @@ fn run_local(path: &str, tx: Sender<Msg>, rx: Receiver<Msg>, sink: &Sink, show: 
         sink.send(TreeMsg::Error(format!("carpeta inexistente: {path}")));
         return;
     }
-    // Vigilancia por directorio no ignorado (story 35): ver `agm_tree::watch`.
+    // Vigilancia por directorio incluido en el listado: ver `agm_tree::watch`.
     let start_watch = |sink: &Sink| -> Option<TreeWatcher> {
         let (tx3, on_fs, on_paths) = (tx.clone(), sink.on_fs.clone(), sink.on_paths.clone());
         let on_event = Arc::new(move |e: WatchEvent| {
@@ -4458,6 +4470,91 @@ mod tests {
         assert_eq!(v, list_local_with(r, true));
     }
 
+    // Historia 195. Cada cambio se contrasta con un recorrido independiente y
+    // debe llegar antes de solicitar la recarga manual.
+    #[cfg(unix)]
+    fn verify_project_tree(wsl: bool) {
+        let d = tmp();
+        let p = d.path();
+        fs::create_dir_all(p.join(".git/info")).unwrap();
+        fs::write(p.join(".git/info/exclude"), "*.jpg\n").unwrap();
+        fs::write(p.join(".gitignore"), "salidas/\nevaluacion/fotos/\n").unwrap();
+        fs::create_dir_all(p.join("salidas/album")).unwrap();
+        fs::create_dir_all(p.join("evaluacion/fotos")).unwrap();
+        fs::write(p.join("evaluacion/fotos/original.jpg"), "").unwrap();
+        let path = p.to_string_lossy().into_owned();
+        let (root, pool) = if wsl {
+            let bin = helper_bin().unwrap();
+            (
+                Root::Wsl {
+                    distro: "X".into(),
+                    path,
+                },
+                HelperPool::with_spawner(Box::new(move |_| {
+                    HelperClient::spawn_isolated(&bin, "test")
+                })),
+            )
+        } else {
+            (
+                Root::Local { path },
+                HelperPool::with_spawner(Box::new(|_| unreachable!())),
+            )
+        };
+        let h = spawn_project_tree(root, pool, Arc::new(|| {}), None, None);
+        let check = || {
+            let expected = list_local_with(p, true);
+            until_snapshot(&h, |v| v == expected)
+        };
+        let v = check();
+        assert_eq!(marca(&v, "original.jpg"), Some(true));
+        assert!(!v.iter().any(|e| e.name == ".git"));
+        fs::create_dir(p.join("salidas/album/nueva")).unwrap();
+        assert_eq!(marca(&check(), "nueva"), Some(true));
+        fs::write(p.join("salidas/album/nueva/imagen.png"), "").unwrap();
+        assert_eq!(marca(&check(), "imagen.png"), Some(true));
+        fs::rename(p.join("salidas/album/nueva"), p.join("salidas/album/final")).unwrap();
+        let before = check();
+        fs::write(p.join(".gitignore"), "evaluacion/fotos/\n").unwrap();
+        let after = check();
+        assert_eq!(marca(&after, "imagen.png"), Some(false));
+        assert_eq!(
+            before.iter().map(|e| &e.name).collect::<Vec<_>>(),
+            after.iter().map(|e| &e.name).collect::<Vec<_>>()
+        );
+        fs::write(p.join(".gitignore"), "salidas/\nevaluacion/fotos/\n").unwrap();
+        assert_eq!(check(), before);
+        h.reload();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            match h
+                .rx
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                .unwrap()
+            {
+                TreeMsg::Reloaded => break,
+                TreeMsg::Snapshot { entries, .. } => assert_eq!(entries.as_ref(), &before[..]),
+                TreeMsg::Error(e) => panic!("{e}"),
+                _ => {}
+            }
+        }
+        fs::remove_file(p.join("salidas/album/final/imagen.png")).unwrap();
+        assert_eq!(marca(&check(), "imagen.png"), None);
+        fs::remove_dir(p.join("salidas/album/final")).unwrap();
+        assert_eq!(marca(&check(), "final"), None);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn project_tree_local_195() {
+        verify_project_tree(false);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn project_tree_wsl_195() {
+        verify_project_tree(true);
+    }
+
     /// Helper WSL real: mismo comportamiento que en local; un helper sin la feature degrada (aviso y sin ignorados).
     #[test]
     #[cfg(unix)]
@@ -4485,7 +4582,6 @@ mod tests {
         let v = until_snapshot(&h, |v| marca(v, "captura-9.png").is_some());
         assert_eq!(marca(&v, "captura-9.png"), Some(true));
         assert_eq!(v, list_local_with(r, true));
-        // (lo que cambia DENTRO de una carpeta ignorada ya listada no se vigila, R87: se ve al recargar)
         fs::create_dir_all(r.join("build/nuevo/sub")).unwrap();
         fs::write(r.join("build/nuevo/sub/f"), "").unwrap();
         let v = until_snapshot(&h, |v| {

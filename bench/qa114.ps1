@@ -55,10 +55,10 @@ $env:LOCALAPPDATA = "$Root\local"; $env:AGM_STATE_DIR = "$Root\state"; $env:AGM_
 $script = switch ($Part) {
   'keys'    { "theme:$Theme,focustree,expand:src" }
   'new'     { "theme:$Theme,focustree,expand:src" }
-  'newshow' { "theme:$Theme,treeignored:show,focustree,expand:src" }
-  'old'     { "theme:$Theme,treeignored:show,focustree,expand:src" }
-  'shots'   { "theme:$Theme,treeignored:show,expand:src,expand:target,expand:target/debug,focustree,selclick:src/main.rs" }
-  'shotsf'  { "theme:$Theme,treeignored:show,focustree,treefilter:tab" }
+  'newshow' { "theme:$Theme,focustree,expand:src" }
+  'old'     { "theme:$Theme,focustree,expand:src" }
+  'shots'   { "theme:$Theme,expand:src,expand:target,expand:target/debug,focustree,selclick:src/main.rs" }
+  'shotsf'  { "theme:$Theme,focustree,treefilter:tab" }
 }
 $env:AGM_TEST_STEP_MS = '1200'; $env:AGM_TEST_SCRIPT = $script
 $script:p = Start-Process -FilePath $Exe -ArgumentList @('--cmd', 'bash', '--cwd', '/tmp/agm-qa114scene/proj', '--socket', $sock, '--session', "$sock-0") -PassThru

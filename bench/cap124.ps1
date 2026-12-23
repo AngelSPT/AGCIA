@@ -12,7 +12,7 @@ $R = '/tmp/agm-dev124scene'
 $scenes = @(
   @{ k = 'ajustes';  proj = 'a'; s = 'settings,projpatterns,stext:*.log,skey:enter' },
   @{ k = 'arbol-a';  proj = 'a'; s = 'expand:src,treefilter:ta' },
-  @{ k = 'arbol-b';  proj = 'b'; s = 'expand:src,treeignored:show' },
+  @{ k = 'arbol-b';  proj = 'b'; s = 'expand:src' },
   @{ k = 'menu';     proj = 'a'; s = 'treemenu' }
 )
 foreach ($t in $Themes) {

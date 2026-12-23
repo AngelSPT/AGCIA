@@ -917,8 +917,6 @@ impl WorkspaceView {
                     }
                 });
             }
-            // Story 114 (solo verificación): `treefilter:<texto>` escribe en el filtro del árbol (vacío = lo cierra) y
-            // `treeignored:show|hide` conmuta «Mostrar/Ocultar ignorados» como el ojo de la cabecera.
             // Story 124 (solo verificación): `projpatterns` = «Patrones ocultos de este proyecto…» (Ajustes con el campo en
             // edición; luego `stext:` y `skey:enter`) y `treemenu` abre el menú contextual del vacío del árbol.
             "projpatterns" => {
@@ -937,7 +935,7 @@ impl WorkspaceView {
                 };
                 t.update(cx, |t, cx| t.script_menu(window, cx));
             }
-            "treefilter" | "treeignored" => {
+            "treefilter" => {
                 let Some(t) = self
                     .ws
                     .tabs
@@ -947,7 +945,7 @@ impl WorkspaceView {
                 else {
                     return;
                 };
-                t.update(cx, |t, cx| t.script_filter(op, arg, cx));
+                t.update(cx, |t, cx| t.script_filter(arg, cx));
             }
             _ => (self.cfg.log)(format!("script: paso desconocido {step}")),
         }

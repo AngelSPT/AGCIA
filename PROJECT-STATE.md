@@ -1,6 +1,6 @@
 # Estado del proyecto — gestor-multiproyecto
 
-**Feature activa:** v1.14 — Instrucciones y aprobaciones de Codex en AGCIA Remote Desktop (194)
+**Feature activa:** v1.15 — Árbol de archivos independiente de las reglas de Git (195)
 **Fase:** completado
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
@@ -207,10 +207,12 @@
 | 192 | [Verificar el destino de AGCIA Remote](docs/stories/192-agcia-remote-qr.md) | completada | FR-132, FR-133 y NFR-13. [QA aprobada](docs/qa/192.md). Invitación QR opcional y ensayo HTTPS en loopback para S4b. |
 | 193 | [Preparar el puerto antes de emitir el QR](docs/stories/193-agcia-remote-preparacion.md) | completada | FR-134, FR-135 y NFR-14. [QA aprobada](docs/qa/193.md). Emisión diferida y ensayo local Windows → WSL para S4c. |
 | 194 | [Acciones de Codex en Desktop](docs/stories/194-acciones-codex.md) | completada | FR-136 a FR-138 y NFR-15. [QA aprobada](docs/qa/194.md). Hilo efímero, recibos y decisiones de un uso. APK de lectura. |
+| 195 | [Árbol completo y recarga](docs/stories/195-arbol-completo.md) | completada | FR-139, FR-140 y NFR-16. [QA aprobada](docs/qa/195.md). Visibilidad independiente de Git, vigilancia de subcarpetas y recarga manual. |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
 ## Supuestos tomados por las personas
+- S366 (PM, [PRD §14](docs/prd.md)). Por petición del usuario, el árbol de todos los proyectos incluye siempre las entradas ignoradas por Git, incluso con `hide_ignored = true` previo. Se conservan los filtros propios de AGCIA. La búsqueda y Git mantienen su comportamiento.
 - S365 (PM, [PRD §13](docs/prd.md)). La historia 194 prepara acciones en Desktop para una sesión dedicada de Codex por stdio. La APK piloto conserva solo lectura. Validación local con un doble del proveedor y datos sintéticos, sin acceso real.
 - S363 (PM, [PRD §12](docs/prd.md)). El operador usa `invite` en la consola privada cuando está listo. Comprobar puerto y `Host` desde Windows hacia WSL no valida el certificado, la política de acceso ni la conexión desde Android.
 - S364 (PM, [PRD §12](docs/prd.md)). Historia 193 limitada al laboratorio sintético de Desktop en loopback. Mobile dispone de una APK piloto S4b. Siguen pendientes el teléfono y la red privada de S4c. Sin publicar servicios, modificar instalaciones o red ni ejecutar o modificar Android.
@@ -348,6 +350,12 @@ olders.json`; tope de recientes 10.
 - Notas de consumo de cuota: —
 
 ## Última sesión
+
+- Fecha: 2026-12-23
+- Resumen — La [historia 195](docs/qa/195.md) corrige el árbol de todos los proyectos. Las reglas de Git solo aportan marcas. Los cambios externos bajo carpetas ignoradas llegan al árbol y F5 conserva la misma visibilidad. La comparación de solo lectura en el proyecto de fotografía encontró las 5079 entradas presentes en ese momento. Pasaron las pruebas específicas en WSL y Windows. La configuración de la versión anterior quedó con `hide_ignored = false`.
+- Siguiente paso — Verificar la interfaz instalada al reabrir el proyecto, incluida la navegación por las salidas y los patrones del usuario. Queda pendiente el cliente Android para las acciones de la historia 194.
+
+### Cierre de la historia 194
 
 - Fecha: 2026-12-23
 - Resumen — El piloto de lectura permitió vincular el teléfono por HTTPS privado y ver una sesión sintética. Se retiró la ruta temporal y se detuvo el observador de Desktop. El visor de QR compacto y el autocompletado del ID fueron auxiliares de esa prueba. La [historia 194](docs/qa/194.md) incorpora en Desktop permisos separados de envío y decisión sobre un comando, con recibos privados. Pasaron 38 pruebas unitarias, Clippy, las pruebas del contrato, QR y acciones simuladas. Codex 0.180.0 abrió un hilo efímero en un entorno temporal sin enviar instrucciones.

@@ -563,3 +563,17 @@ El operador quiere dirigir una sesión concreta de Codex desde un cliente vincul
 ### Verificación
 
 Comprobar envío único con pérdida de respuesta, consulta de recibo, destino obsoleto, aprobación y denegación, decisiones concurrentes, caducidad, revocación y regresión del piloto. Sin publicar servicios ni modificar o ejecutar Android.
+
+## 14. Historia 195 · Recarga del árbol de archivos
+
+- **FR-139. Visibilidad y recarga.** En todos los proyectos, incluir siempre en el árbol los archivos y carpetas ignorados por Git, desde la apertura hasta la recarga con F5. La antigua preferencia `hide_ignored` queda sin efecto. Usar la marca de ignorado solo como metadato y mantener los filtros de nombre y patrones propios de AGCIA.
+- **FR-140. Cambios externos.** Reflejar automáticamente la creación, el cambio de nombre y la eliminación de archivos y subcarpetas dentro de directorios ignorados, incluso en carpetas que aparezcan tras abrir el proyecto.
+- **NFR-16. Coste y aislamiento.** Mantener la vigilancia acotada en proyectos grandes (R87), excluir `.git` del listado y evitar seguir enlaces simbólicos. Conservar el comportamiento de la búsqueda y de las operaciones de Git.
+
+### Supuestos
+
+- **S366.** Por petición del usuario, las reglas de Git dejan de determinar la visibilidad del árbol en todos los proyectos. Esta decisión sustituye la opción de ocultar ignorados de FR-89 y conserva los filtros definidos por el usuario en AGCIA.
+
+### Verificación
+
+Usar un proyecto temporal con `salidas/` y `evaluacion/fotos/` ignoradas. Comparar el árbol tras cambios externos con un listado completo y con F5. Repetir con `hide_ignored = true` previo y comprobar que cambiar `.gitignore` solo afecta a las marcas. Verificar los patrones de AGCIA y la exclusión de `.git`.

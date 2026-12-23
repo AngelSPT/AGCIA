@@ -899,34 +899,14 @@ impl TreeView {
     }
 
     fn select_when_listed(&mut self, rels: Vec<String>, cx: &mut Context<Self>) {
-        self.pending_select = rels.clone();
-        self.wait_listing(cx);
-        self.check_hidden(rels, cx);
-    }
-
-    /// Story 119 (S294/S295): en segundo plano, ¿lo recién creado/movido queda oculto por una regla de ignore? Si sí, aviso
-    /// con la regla y su archivo; si no hay regla identificable, nada. Una sola lectura puntual por operación (cero en reposo).
-    fn check_hidden(&mut self, rels: Vec<String>, cx: &mut Context<Self>) {
-        let (root, gen) = (self.root.clone(), self.pending_gen);
-        // Story 114: con «Mostrar ignorados» las reglas de ignore no avisan (se ve, atenuado); los patrones del usuario sí.
-        let (hide, pats) = (
-            super::filter::hide_ignored(),
-            super::filter::patterns_for(&self.project),
-        );
-        let task = cx
-            .background_executor()
-            .spawn(async move { treeops::hidden_notice(&root, &rels, hide, &pats) });
-        cx.spawn(async move |this, cx| {
-            if let Some(text) = task.await {
-                let _ = this.update(cx, |v, cx| {
-                    // Si ya empezó otra operación, su propio aviso manda.
-                    if v.pending_gen == gen {
-                        v.notice(text, false, cx);
-                    }
-                });
+        let patterns = super::filter::patterns_for(&self.project);
+        if !patterns.is_empty() {
+            if let Some(text) = treeops::hidden_notice(&rels, &patterns) {
+                self.notice(text, false, cx);
             }
-        })
-        .detach();
+        }
+        self.pending_select = rels;
+        self.wait_listing(cx);
     }
 
     /// Resuelve lo pendiente con el listado actual y, si algo sigue esperando, arma el tope de 3 s.

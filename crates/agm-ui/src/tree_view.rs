@@ -13,7 +13,7 @@ pub(crate) mod filter;
 mod menu;
 pub(crate) mod name_input;
 mod ops;
-use crate::action_icon::{button, glyph, Icon};
+use crate::action_icon::{glyph, Icon};
 use crate::icons;
 use crate::input_gate::InputGate;
 use crate::theme::{self as th, ActiveTheme};
@@ -23,7 +23,7 @@ use agm_core::filewatch::{self, FileWatchHub};
 use agm_core::gitmarks::{Counts, Deco, GitMarks};
 use agm_core::monitor::{Event, GitMonitor};
 use agm_core::tree::{
-    spawn_tree_ignored, HelperPool, Root, Row, TreeHandle, TreeModel, TreeMsg,
+    spawn_project_tree, HelperPool, Root, Row, TreeHandle, TreeModel, TreeMsg,
     IGNORED_NEEDS_HELPER_UPDATE,
 };
 use agm_core::treeops::{self, OpMsg, OpsRunner};
@@ -56,9 +56,6 @@ pub enum TreeEvent {
     /// Story 68 (FR-50): el sistema de ficheros tocó estos archivos abiertos en visores de la pestaña (o una carpeta que
     /// los contiene). Rutas tal como las registró el visor; quien aloja el árbol se lo reenvía al visor.
     FileChanged(Vec<String>),
-    /// Story 114 (FR-89 b): el usuario conmutó «Mostrar/Ocultar ignorados» con el ojo de la cabecera (`true` = ocultar). Quien
-    /// aloja lo guarda en `config.toml` (el valor ya rige: es global a todas las pestañas).
-    HideIgnoredChanged(bool),
     /// Story 124: «Patrones ocultos de este proyecto…» del menú del vacío: quien aloja abre Ajustes con el proyecto de esta raíz.
     EditProjectPatterns(Root),
 }
@@ -190,8 +187,7 @@ pub struct TreeView {
     last_cut_seq: Option<u64>,
     /// Story 68: rutas abiertas en visores de la pestaña; filtra los eventos de ruta del vigilante (sin watches nuevos).
     files: FileWatchHub,
-    /// Story 114: filtro por nombre abierto (escribir con el foco en el árbol) y generación de las preferencias globales
-    /// (ocultar ignorados, patrones) que el modelo ya aplicó.
+    /// Texto del filtro de esta vista y generación de los patrones aplicados.
     query: Option<Query>,
     filter_gen: u64,
     /// Story 124: clave del proyecto de esta vista en los patrones por proyecto (`settings::project_fold`).
@@ -235,13 +231,12 @@ impl TreeView {
         files.set_wake(Arc::new(move || wake()));
         let filter_gen = filter::generation();
         let project = agm_core::settings::project_fold(&root);
-        let handle = spawn_tree_ignored(
+        let handle = spawn_project_tree(
             root.clone(),
             pool,
             notify,
             Some(git.toucher()),
             Some(filewatch::both(agf.on_paths(), files.on_paths())),
-            !filter::hide_ignored(),
         );
         let mut model = TreeModel::default();
         model.set_filter(filter::current("", &project));
@@ -426,7 +421,7 @@ impl TreeView {
                     let n = entries.len();
                     if Some(i) == last_snap {
                         self.model.set_entries(entries);
-                        // FR-62: borrados externos y reglas de ignorado quitan lo seleccionado que ya no existe (solo con selección).
+                        // FR-62: los borrados externos quitan lo seleccionado que ya no existe (solo con selección).
                         if !self.sel.is_empty() {
                             let present = self.model.paths_present(&self.sel.query_set());
                             self.sel.prune(&present);
@@ -522,13 +517,9 @@ impl TreeView {
 
     // ------------------------------------------------------------------ filtro por nombre y ocultos (story 114)
 
-    /// Reaplica al modelo el filtro vigente (texto de esta vista + preferencias globales) y avisa al hilo del árbol de
-    /// «mostrar ignorados». Lo que el filtro deja fuera se quita de la selección (FR-62 AC5). `true` si algo cambió.
+    /// Ajusta la selección al filtro por nombre y a los patrones de AGCIA (FR-62).
     fn apply_filter(&mut self) -> bool {
         self.filter_gen = filter::generation();
-        if let Some(h) = &self.handle {
-            h.set_show_ignored(!filter::hide_ignored());
-        }
         let text = self.query.as_ref().map_or("", |q| q.ed.text.as_str());
         let before = self.model.filter().query().to_string();
         let changed = self.model.set_filter(filter::current(text, &self.project));
@@ -562,14 +553,9 @@ impl TreeView {
         self.open_menu(None, at, w, cx);
     }
 
-    /// Gancho del arnés de verificación (story 114): `treefilter` (texto; vacío = cerrar) y `treeignored` (`show`/`hide`).
-    pub fn script_filter(&mut self, op: &str, arg: &str, cx: &mut Context<Self>) {
-        if op == "treeignored" {
-            let want_hide = arg != "show";
-            if filter::hide_ignored() != want_hide {
-                self.toggle_ignored(cx);
-            }
-        } else if arg.is_empty() {
+    /// Gancho de verificación del filtro por nombre. Un texto vacío lo cierra.
+    pub fn script_filter(&mut self, arg: &str, cx: &mut Context<Self>) {
+        if arg.is_empty() {
             self.close_filter(cx);
         } else {
             let q = self.query.get_or_insert_with(|| Query {
@@ -590,19 +576,6 @@ impl TreeView {
             self.apply_filter();
         }
         had
-    }
-
-    /// Conmuta «Ocultar ignorados» (ojo de la cabecera): rige en todas las pestañas y se guarda en `config.toml`.
-    fn toggle_ignored(&mut self, cx: &mut Context<Self>) {
-        let hide = !filter::hide_ignored();
-        filter::set_hide_ignored(hide);
-        (self.log)(format!(
-            "arbol: {} ignorados",
-            if hide { "ocultar" } else { "mostrar" }
-        ));
-        self.apply_filter();
-        cx.emit(TreeEvent::HideIgnoredChanged(hide));
-        cx.notify();
     }
 
     fn expand_ancestors(&mut self, rel: &str) {
@@ -671,7 +644,7 @@ impl TreeView {
         self.expand_ancestors(rel);
         let mut pos = self.model.rows().iter().position(|r| &*r.path == rel);
         // Story 114 (FR-62): con un filtro de texto la fila puede no verse: se cierra el filtro para mostrarla. Si aun así
-        // queda oculta (patrón, ignorado) no se selecciona: nada oculto se opera.
+        // queda oculta por un patrón no se selecciona: nada oculto se opera.
         if pos.is_none() && self.drop_query() {
             self.expand_ancestors(rel);
             pos = self.model.rows().iter().position(|r| &*r.path == rel);
@@ -1364,24 +1337,6 @@ impl Render for TreeView {
         let c = th::color;
         // Story 120: mini botón «Recargar» (solo tokens del tema); atenuado mientras recarga.
         let busy = self.reloading();
-        // Story 114: ojo «Mostrar/Ocultar ignorados» junto a ↻ (mismo estilo); acento mientras se muestran los ignorados.
-        let hide = filter::hide_ignored();
-        let eye_tip = if hide {
-            "Mostrar ignorados"
-        } else {
-            "Ocultar ignorados"
-        };
-        let eye_btn = button(
-            "arbol-ignorados",
-            if hide { Icon::Hidden } else { Icon::Eye },
-            eye_tip,
-            t,
-        )
-        .on_click(cx.listener(|this, _e: &ClickEvent, w, cx| {
-            this.focus.focus(w, cx);
-            this.toggle_ignored(cx);
-        }))
-        .when(!hide, |b| b.text_color(c(t.accent.text)));
         let filter_bar = self.render_filter_bar(cx);
         let (ent, focus_in, bounds_cell) = (cx.entity(), self.focus.clone(), self.bounds.clone());
         let tip = "Recargar árbol (F5)".to_string();
@@ -1439,7 +1394,6 @@ impl Render for TreeView {
                             .items_center()
                             .gap(px(t.space.s2))
                             .child(status)
-                            .child(eye_btn)
                             .child(reload_btn),
                     ),
             )

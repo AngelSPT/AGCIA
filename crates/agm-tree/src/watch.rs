@@ -1,7 +1,7 @@
 //! Vigilante del árbol por directorio (story 35, §8.4): un watch NO recursivo por cada directorio que devuelve
 //! `ignore` (mismo criterio que el listado), compartido por `agm-helper::watch` (inotify) y por el árbol de Windows
-//! en proceso (ReadDirectoryChangesW). Así `node_modules`/`target` ignorados no registran ningún watch ni generan
-//! eventos (con el `notify` recursivo cada evento de una carpeta ignorada despertaba al proceso para filtrarlo).
+//! en proceso (ReadDirectoryChangesW). El árbol vigila también los directorios ignorados por Git. Los
+//! consumidores que piden el recorrido filtrado conservan la poda de esas ramas.
 //!
 //! * Directorios nuevos: se añaden al vuelo (y se devuelven como `create` los ya existentes en ellos).
 //! * Cambio de `.gitignore`/`.git/info/exclude`: se reconstruye el conjunto (se quitan los directorios que pasan a
@@ -9,7 +9,7 @@
 //! * Tope de directorios (`max_dirs`, 8000): por encima se pasa a modo degradado con aviso: solo se vigila la raíz
 //!   (y `.git`) y un sondeo cada 3 s compara los nombres de las entradas de la raíz y de los directorios del primer nivel.
 use crate::lockok::LockOk;
-use crate::{is_rules_file, walker, Filter};
+use crate::{is_rules_file, walker_with, Filter};
 use notify::{event::ModifyKind, EventKind, RecommendedWatcher, RecursiveMode, Watcher as _};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -22,7 +22,7 @@ use std::time::Duration;
 pub const MAX_DIRS: usize = 8000;
 const POLL: Duration = Duration::from_secs(3);
 
-/// Evento ya filtrado (nada ignorado). `kind`: `create|remove|rename|modify|other|full` (`full` = relistar todo, solo
+/// Evento filtrado según el recorrido. `kind`: `create|remove|rename|modify|other|full` (`full` = relistar todo, solo
 /// en modo degradado). `rules` = toca un fichero de reglas de ignore.
 #[derive(Debug, Clone)]
 pub struct WatchEvent {
@@ -91,6 +91,17 @@ fn in_git_dir(root: &Path, p: &Path) -> bool {
         .is_ok_and(|r| r.components().any(|c| c.as_os_str() == ".git"))
 }
 
+/// El watch recursivo de Windows recibe también los eventos de repositorios
+/// anidados. Solo los metadatos del proyecto abierto son señales de Git.
+fn tree_event(root: &Path, p: &Path) -> bool {
+    !in_git_dir(root, p)
+        || p.strip_prefix(root).is_ok_and(|rel| {
+            rel == Path::new(".git/HEAD")
+                || rel == Path::new(".git/index")
+                || rel == Path::new(".git/info/exclude")
+        })
+}
+
 /// `.git/HEAD` o `.git/index` (cambian con commit, add, checkout...).
 pub fn is_git_meta(p: &Path) -> bool {
     p.file_name().is_some_and(|n| n == "HEAD" || n == "index")
@@ -99,10 +110,9 @@ pub fn is_git_meta(p: &Path) -> bool {
             .is_some_and(|n| n == ".git")
 }
 
-/// Directorios que hay que vigilar: los no ignorados (hasta `max + 1` para detectar el exceso) más `.git` y
-/// `.git/info` (solo para ver `HEAD`, `index` y `info/exclude`; el resto se filtra).
-fn desired_dirs(root: &Path, max: usize) -> (Vec<PathBuf>, bool) {
-    let v: Vec<PathBuf> = walker(root, true, None)
+/// Mismo recorrido que el listado, hasta `max + 1` para detectar el exceso.
+fn desired_dirs(root: &Path, max: usize, show_ignored: bool) -> (Vec<PathBuf>, bool) {
+    let v: Vec<PathBuf> = walker_with(root, true, None, show_ignored)
         .flatten()
         .filter(|e| e.file_type().is_some_and(|t| t.is_dir()))
         .take(max + 1)
@@ -117,10 +127,14 @@ pub fn is_state_file(root: &Path, p: &Path) -> bool {
     p.file_name().is_some_and(|n| n == "PROJECT-STATE.md") && p.parent() == Some(root)
 }
 
+fn plain_dir(path: &Path) -> bool {
+    path.symlink_metadata().is_ok_and(|m| m.is_dir())
+}
+
 fn git_dirs(root: &Path) -> impl Iterator<Item = PathBuf> {
     [root.join(".git"), root.join(".git/info")]
         .into_iter()
-        .filter(|d| d.is_dir())
+        .take_while(|d| plain_dir(d))
 }
 
 impl Shared {
@@ -154,7 +168,7 @@ impl Shared {
     }
     /// `perdir`: nuevo valor del modo por directorio (se aplica dentro, tras anotar el modo anterior).
     fn rebuild_with(&self, perdir: Option<bool>) {
-        let (all, over) = desired_dirs(&self.root, self.max);
+        let (all, over) = desired_dirs(&self.root, self.max, self.show_ignored);
         let target: HashSet<PathBuf> = if over {
             std::iter::once(self.root.clone())
                 .chain(git_dirs(&self.root))
@@ -195,11 +209,16 @@ impl Shared {
         }
         drop(g);
         if over && !was {
-            (self.on_warn)(format!("más de {} directorios no ignorados en {}: se vigila solo el primer nivel (sondeo cada {} s)", self.max, self.root.display(), POLL.as_secs()));
+            (self.on_warn)(format!(
+                "más de {} directorios en {}: se vigila solo el primer nivel (sondeo cada {} s)",
+                self.max,
+                self.root.display(),
+                POLL.as_secs()
+            ));
         }
     }
 
-    /// Registra un directorio nuevo y sus subdirectorios no ignorados; `found` = entradas ya existentes.
+    /// Registra un directorio nuevo y sus subdirectorios visibles; `found` = entradas ya existentes.
     fn add_tree(
         &self,
         w: &mut RecommendedWatcher,
@@ -209,8 +228,10 @@ impl Shared {
         dir: &Path,
         found: &mut Vec<PathBuf>,
     ) {
-        if f.is_ignored(dir, true)
+        if in_git_dir(&self.root, dir)
+            || (!self.show_ignored && f.is_ignored(dir, true))
             || dirs.len() > self.max
+            || !plain_dir(dir)
             || (self.real(dir, single) && w.watch(dir, RecursiveMode::NonRecursive).is_err())
         {
             return;
@@ -224,7 +245,7 @@ impl Shared {
         for e in entries {
             let is_dir = e.file_type().is_ok_and(|t| t.is_dir()); // symlinks no se siguen
             let p = e.path();
-            if !self.show_ignored && f.is_ignored(&p, is_dir) {
+            if e.file_name() == ".git" || (!self.show_ignored && f.is_ignored(&p, is_dir)) {
                 continue;
             }
             found.push(p.clone());
@@ -246,9 +267,8 @@ impl TreeWatcher {
         Self::start_with(root, max_dirs, false, on_event, on_warn)
     }
 
-    /// Como [`TreeWatcher::start`]; con `show_ignored` (story 113) los eventos de entradas ignoradas que están en carpetas
-    /// vigiladas (no ignoradas) llegan igual (el árbol las muestra). Las carpetas ignoradas siguen sin vigilarse (R87:
-    /// ni un watch por cada subcarpeta de `node_modules`/`target`); un cambio dentro de ellas se ve al recargar.
+    /// Con `show_ignored` el árbol recibe también los eventos dentro de directorios
+    /// ignorados por Git, tanto al iniciar como después de crear o mover carpetas.
     pub fn start_with(
         root: &Path,
         max_dirs: usize,
@@ -287,10 +307,14 @@ impl TreeWatcher {
                 return;
             }
             // Cualquier evento (también `modify`) sobre un fichero de reglas se reenvía siempre: la app relista.
-            let rules = ev.paths.iter().any(|p| is_rules_file(p));
+            let rules = ev
+                .paths
+                .iter()
+                .any(|p| is_rules_file(p) && (!sh.show_ignored || tree_event(&sh.root, p)));
             // Descarte previo barato (sin stat): eventos de carpetas ignoradas (con el watch recursivo de Windows
             // llegan todos los de `node_modules`/`target`).
-            if !rules
+            if !sh.show_ignored
+                && !rules
                 && ev
                     .paths
                     .iter()
@@ -317,14 +341,13 @@ impl TreeWatcher {
                 .paths
                 .iter()
                 .filter(|p| {
+                    if sh.show_ignored {
+                        return tree_event(&sh.root, p);
+                    }
                     is_rules_file(p)
                         || is_git_meta(p)
                         || is_state_file(&sh.root, p)
-                        || if sh.show_ignored {
-                            !in_git_dir(&sh.root, p)
-                        } else {
-                            !(f2.is_ignored(p, p.is_dir()) || (removed && f2.is_ignored(p, true)))
-                        }
+                        || !(f2.is_ignored(p, p.is_dir()) || (removed && f2.is_ignored(p, true)))
                 })
                 .cloned()
                 .collect();
@@ -334,16 +357,20 @@ impl TreeWatcher {
             // Altas y bajas de directorios: lo hace otro hilo (watch() desde el hilo de eventos de notify puede bloquear).
             // En Windows un directorio renombrado o borrado pierde su watch: se olvida el viejo y se registra el nuevo.
             match ev.kind {
+                // inotify ya emitió From y To para este par. Volver a desmontar
+                // la vigilancia del destino abre una ventana sin eventos.
+                #[cfg(target_os = "linux")]
+                EventKind::Modify(ModifyKind::Name(notify::event::RenameMode::Both)) => {}
                 EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(_)) => {
                     for p in &kept {
                         let _ = tx2.send(Cmd::Forget(p.clone()));
                     }
-                    for p in kept.iter().filter(|p| p.is_dir()) {
+                    for p in kept.iter().filter(|p| plain_dir(p)) {
                         let _ = tx2.send(Cmd::New(p.clone()));
                     }
                 }
                 EventKind::Create(_) => {
-                    for p in kept.iter().filter(|p| p.is_dir()) {
+                    for p in kept.iter().filter(|p| plain_dir(p)) {
                         let _ = tx2.send(Cmd::New(p.clone()));
                     }
                 }
@@ -352,7 +379,10 @@ impl TreeWatcher {
             // El `PROJECT-STATE.md` ignorado solo es señal (para el agf), como `.git/HEAD`: no cambia el árbol.
             let git_only = !rules
                 && kept.iter().all(|p| {
-                    is_git_meta(p) || (is_state_file(&sh.root, p) && f2.is_ignored(p, false))
+                    is_git_meta(p)
+                        || (!sh.show_ignored
+                            && is_state_file(&sh.root, p)
+                            && f2.is_ignored(p, false))
                 });
             sh.emit(WatchEvent {
                 kind: kind_name(&ev.kind),

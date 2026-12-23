@@ -1463,58 +1463,22 @@ fn un_panico_en_el_trabajador_de_treeops_se_captura() {
 }
 
 #[test]
-fn aviso_de_oculto_por_ignore() {
-    let d = tempfile::tempdir().unwrap();
-    let p = d.path();
-    std::fs::create_dir_all(p.join(".g\x69t").join("info")).unwrap();
-    std::fs::write(
-        p.join(".g\x69t").join("info").join("exclude"),
-        "captura-*.png\n",
-    )
-    .unwrap();
-    std::fs::write(p.join(".gitignore"), "dist/\n").unwrap();
-    let root = win(&p.to_string_lossy());
-    let t = hidden_by_ignore_notice(&root, &["captura-1.png".into()]).unwrap();
+fn aviso_de_oculto_solo_por_patrones_del_usuario() {
+    let rutas = [
+        "salidas/captura-1.png".into(),
+        "salidas/captura-2.png".into(),
+    ];
+    assert!(hidden_notice(&rutas, &PatternSet::default()).is_none());
+    let pats = PatternSet::new(&["*.png".into()]);
+    let aviso = hidden_notice(&rutas, &pats).unwrap();
     assert!(
-        t.contains("«captura-1.png»") && t.contains("`captura-*.png`") && t.contains("exclude")
+        aviso.contains("2 elementos")
+            && aviso.contains("«captura-1.png»")
+            && aviso.contains("`*.png`")
     );
-    assert!(hidden_by_ignore_notice(&root, &["a.png".into()]).is_none());
-    let t = hidden_by_ignore_notice(&root, &["dist/x.txt".into()]).unwrap();
-    assert!(t.contains("`dist/`") && t.contains("«dist»"));
-    let t =
-        hidden_by_ignore_notice(&root, &["captura-1.png".into(), "captura-2.png".into()]).unwrap();
-    assert!(t.starts_with("Guardados 2"));
-}
-
-/// Story 114 (integración con la 119): con «Mostrar ignorados» las reglas de git no avisan; los patrones del usuario sí;
-/// y el aviso por regla de git sugiere el interruptor del árbol.
-#[test]
-fn aviso_de_oculto_segun_ignorados_y_patrones_del_usuario() {
-    let d = tempfile::tempdir().unwrap();
-    let p = d.path();
-    std::fs::create_dir_all(p.join(".g\x69t").join("info")).unwrap();
-    std::fs::write(
-        p.join(".g\x69t").join("info").join("exclude"),
-        "captura-*.png\n",
-    )
-    .unwrap();
-    let root = win(&p.to_string_lossy());
-    let none = PatternSet::default();
-    let r = ["captura-1.png".to_string()];
-    let t = hidden_notice(&root, &r, true, &none).unwrap();
-    assert!(t.contains("`captura-*.png`") && t.contains("Mostrar ignorados"));
-    // «Mostrar ignorados» activo: la regla de git no avisa
-    assert!(hidden_notice(&root, &r, false, &none).is_none());
-    // un patrón del usuario avisa aunque se muestren los ignorados, y no sugiere el interruptor
-    let pats = PatternSet::new(&["*.png".to_string()]);
-    let t = hidden_notice(&root, &r, false, &pats).unwrap();
-    assert!(
-        t.contains("«captura-1.png»") && t.contains("`*.png`") && !t.contains("Mostrar ignorados")
-    );
-    // si nada lo oculta, nada
-    assert!(hidden_notice(&root, &["a.rs".to_string()], false, &pats).is_none());
-    assert!(hidden_notice(&root, &["a.rs".to_string()], true, &pats).is_none());
-    // una carpeta oculta por patrón oculta lo de dentro
-    let pats = PatternSet::new(&["gen".to_string()]);
-    assert!(hidden_notice(&root, &["gen/x.txt".to_string()], false, &pats).is_some());
+    assert!(hidden_notice(&["a.rs".into()], &pats).is_none());
+    let dir = PatternSet::new(&["salidas".into()]);
+    assert!(hidden_notice(&rutas[..1], &dir)
+        .unwrap()
+        .contains("`salidas`"));
 }

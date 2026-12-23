@@ -163,9 +163,6 @@ impl WorkspaceView {
                 crate::settings_view::set_paste_confirm(*b)
             }
             // Story 114: rigen al instante en todos los árboles (cada `TreeView` ve el cambio de generación al pintar).
-            (Field::HideIgnored, SettingValue::Bool(b)) => {
-                crate::tree_view::filter::set_hide_ignored(*b);
-            }
             (Field::HiddenPatterns, SettingValue::List(l)) => {
                 crate::tree_view::filter::set_patterns(l);
             }

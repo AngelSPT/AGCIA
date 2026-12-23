@@ -52,13 +52,12 @@ pub use term_view::{
 pub use toast::{register as register_notifications, unregister as unregister_notifications};
 pub use tree_view::{TreeEvent, TreeView};
 
-/// Story 114: preferencias del árbol de `config.toml` (ocultar ignorados, patrones ocultos) al arrancar.
-pub fn init_tree_filter(
-    hide_ignored: Option<bool>,
-    patterns: Option<&[String]>,
-    projects: &std::collections::BTreeMap<String, Vec<String>>,
-) {
-    tree_view::filter::init(hide_ignored, patterns, projects);
+/// Carga los patrones ocultos globales y por proyecto antes de abrir el primer árbol.
+pub fn init_tree_filter(cfg: &agm_core::state::Config) {
+    tree_view::filter::set_patterns(cfg.hidden_patterns.as_deref().unwrap_or_default());
+    for (project, patterns) in &cfg.projects {
+        tree_view::filter::set_project_patterns(project, patterns);
+    }
 }
 pub use window::{run, Marks, UiOptions};
 mod dialog;

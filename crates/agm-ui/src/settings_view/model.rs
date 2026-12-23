@@ -56,7 +56,6 @@ pub enum Field {
     Cmd,
     Cwd,
     Wrap,
-    HideIgnored,
     HiddenPatterns,
     /// Story 124: patrones ocultos del proyecto activo (`[projects."<ruta>"] hidden_patterns`).
     ProjectPatterns,
@@ -77,13 +76,12 @@ pub enum Kind {
 }
 
 /// Orden de navegación (de arriba abajo, agrupado).
-pub const FIELDS: [Field; 12] = [
+pub const FIELDS: [Field; 11] = [
     Field::Theme,
     Field::Cmd,
     Field::Cwd,
     Field::PasteConfirm,
     Field::Wrap,
-    Field::HideIgnored,
     Field::HiddenPatterns,
     Field::ProjectPatterns,
     Field::Dnd,
@@ -99,7 +97,6 @@ impl Field {
             Field::Cmd => "cmd",
             Field::Cwd => "cwd",
             Field::Wrap => "wrap_default_code",
-            Field::HideIgnored => "hide_ignored",
             Field::HiddenPatterns => "hidden_patterns",
             // sección `[projects."<ruta>"]`: la clave real de guardado depende del proyecto activo
             Field::ProjectPatterns => "projects",
@@ -116,7 +113,6 @@ impl Field {
             Field::Cmd => "Comando",
             Field::Cwd => "Carpeta inicial",
             Field::Wrap => "Ajuste de línea en código",
-            Field::HideIgnored => "Ocultar ignorados",
             Field::HiddenPatterns => "Patrones ocultos",
             Field::ProjectPatterns => "Patrones de este proyecto",
             Field::Dnd => "No molestar",
@@ -137,9 +133,6 @@ impl Field {
                 "Los archivos de código parten ajustados a la línea ({} lo cambia por archivo).",
                 agm_core::shortcuts::effective(agm_core::shortcuts::TOGGLE_WRAP)
             )
-            }
-            Field::HideIgnored => {
-                "Oculta en el árbol lo que ignora git (.gitignore, .git/info/exclude). También está el ojo de la cabecera del árbol."
             }
             Field::HiddenPatterns => {
                 "Nombres o patrones glob que el árbol no muestra, separados por comas (p. ej. node_modules, *.log)."
@@ -175,7 +168,7 @@ impl Field {
     pub fn kind(self) -> Kind {
         match self {
             Field::Theme => Kind::Theme,
-            Field::Wrap | Field::Dnd | Field::HideIgnored | Field::PasteConfirm => Kind::Toggle,
+            Field::Wrap | Field::Dnd | Field::PasteConfirm => Kind::Toggle,
             _ => Kind::Text,
         }
     }
@@ -184,7 +177,7 @@ impl Field {
             Field::Theme => Group::Appearance,
             Field::Cmd | Field::Cwd | Field::PasteConfirm => Group::Terminals,
             Field::Wrap => Group::Editor,
-            Field::HideIgnored | Field::HiddenPatterns | Field::ProjectPatterns => Group::Tree,
+            Field::HiddenPatterns | Field::ProjectPatterns => Group::Tree,
             Field::Dnd => Group::Notifications,
             Field::Socket | Field::Session | Field::Distro => Group::Startup,
         }
@@ -322,8 +315,6 @@ pub struct Settings {
     pub wrap: bool,
     pub dnd: bool,
     pub paste_confirm: bool,
-    /// Story 114: ocultar lo ignorado por git en el árbol (por defecto sí).
-    pub hide_ignored: bool,
     /// Story 114: patrones glob ocultos, como el texto que se edita (separados por «, »); `None` = ninguno.
     pub hidden_patterns: Option<String>,
     /// Índice en [`FIELDS`] del campo con el foco.
@@ -351,7 +342,6 @@ impl Settings {
             wrap: cfg.wrap_default_code.unwrap_or(false),
             dnd: cfg.dnd.unwrap_or(false),
             paste_confirm: cfg.paste_confirm_on(),
-            hide_ignored: cfg.hide_ignored.unwrap_or(true),
             hidden_patterns: cfg
                 .hidden_patterns
                 .as_ref()
@@ -427,7 +417,6 @@ impl Settings {
             Field::Wrap => self.wrap,
             Field::Dnd => self.dnd,
             Field::PasteConfirm => self.paste_confirm,
-            Field::HideIgnored => self.hide_ignored,
             _ => false,
         }
     }
@@ -594,7 +583,6 @@ impl Settings {
         let v = !self.toggle_of(f);
         match f {
             Field::Wrap => self.wrap = v,
-            Field::HideIgnored => self.hide_ignored = v,
             Field::PasteConfirm => self.paste_confirm = v,
             _ => self.dnd = v,
         }
@@ -948,14 +936,10 @@ mod tests {
     }
 
     #[test]
-    fn story_114_ocultar_ignorados_y_patrones_en_el_formulario() {
+    fn patrones_en_el_formulario_sin_el_interruptor_de_git() {
         let mut m = s();
-        assert!(m.hide_ignored, "por defecto se ocultan los ignorados");
         assert_eq!(m.text_of(Field::HiddenPatterns), None);
-        goto(&mut m, Field::HideIgnored);
-        let ch = m.toggle().unwrap();
-        assert_eq!(ch, (Field::HideIgnored, SettingValue::Bool(false)));
-        assert_eq!(Field::HideIgnored.key(), "hide_ignored");
+        assert_eq!(Field::of_key("hide_ignored"), None);
         // patrones: lista separada por comas, validada con el mismo criterio que config.toml
         goto(&mut m, Field::HiddenPatterns);
         assert!(m.begin_edit());
@@ -997,7 +981,6 @@ mod tests {
     #[test]
     fn story_114_valores_iniciales_y_avisos_de_patrones() {
         let cfg = Config {
-            hide_ignored: Some(false),
             hidden_patterns: Some(vec!["a".into(), "b*".into()]),
             ..Default::default()
         };
@@ -1008,7 +991,6 @@ mod tests {
                 reason: "x".into(),
             }],
         );
-        assert!(!m.hide_ignored);
         assert_eq!(m.text_of(Field::HiddenPatterns), Some("a, b*"));
         assert!(m.issue_for(Field::HiddenPatterns).is_some());
         goto(&mut m, Field::HiddenPatterns);

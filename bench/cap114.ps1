@@ -9,9 +9,9 @@ if (Get-Process LogonUI -ErrorAction SilentlyContinue) { throw 'escritorio BLOQU
 $R = '/tmp/s114scene'
 New-Item -ItemType Directory -Force $Out | Out-Null
 $scenes = [ordered]@{
-  'ignorados' = 'treeignored:show,expand:src,expand:target'
+  'ignorados' = 'expand:src,expand:target'
   'filtro'    = 'treefilter:tab,focustree'
-  'filtro-ignorados' = 'treeignored:show,expand:target,treefilter:a'
+  'filtro-ignorados' = 'expand:target,treefilter:a'
   'ocultos'   = 'expand:src'
 }
 foreach ($t in $Themes) {

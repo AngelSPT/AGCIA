@@ -205,14 +205,6 @@ impl WorkspaceView {
                 cx.notify();
             }
             TreeEvent::Info => cx.notify(),
-            // Story 114: el ojo de la cabecera conmuta «Ocultar ignorados»; se guarda como cualquier otro ajuste.
-            TreeEvent::HideIgnoredChanged(hide) => {
-                this.apply_setting(
-                    crate::settings_view::model::Field::HideIgnored,
-                    &agm_core::settings::SettingValue::Bool(*hide),
-                    cx,
-                );
-            }
             // Story 124: «Patrones ocultos de este proyecto…» del menú del vacío: Ajustes con el campo en edición.
             TreeEvent::EditProjectPatterns(_) => this.edit_project_patterns(Restore::Tree, cx),
             // Story 47 (AC6): renombrar/mover/eliminar actualiza el visor y el editor abiertos sin perder texto.

@@ -1,7 +1,6 @@
-//! Watch: delega en `agm_tree::watch` (story 35): un watch inotify NO recursivo por cada directorio que devuelve
-//! `ignore` (no se registran node_modules/target ignorados ni se agota `max_user_watches`), directorios nuevos al
-//! vuelo, reconstrucción del conjunto al cambiar un `.gitignore` y tope de 8000 directorios (aviso por stderr y
-//! sondeo del primer nivel). Los eventos de rutas ignoradas se filtran en el módulo compartido.
+//! Vigilancia compartida con el listado del árbol. El explorador incluye
+//! directorios ignorados por Git. Se conserva el recorrido filtrado para los
+//! demás clientes, con el mismo límite de 8000 directorios en ambos modos.
 //! Los nombres no UTF-8 llegan con U+FFFD (`to_string_lossy`).
 use crate::{send, Out};
 use agm_proto::*;

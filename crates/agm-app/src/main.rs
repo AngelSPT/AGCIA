@@ -301,12 +301,7 @@ fn resolve_launch(
     agm_ui::set_dnd(cfg.dnd.unwrap_or(false));
     // Story 158 (FR-112): confirmar pegado multilínea (por defecto sí).
     agm_ui::set_paste_confirm(cfg.paste_confirm_on());
-    // Story 114: «Ocultar ignorados» y patrones ocultos del árbol (ya validados) rigen desde el primer árbol.
-    agm_ui::init_tree_filter(
-        cfg.hide_ignored,
-        cfg.hidden_patterns.as_deref(),
-        &cfg.projects,
-    );
+    agm_ui::init_tree_filter(&cfg);
     if let Some(b) = &loaded.bad_copy {
         log!(
             "state.json ilegible: copia en {}; se arranca con estado vacío",

@@ -521,92 +521,22 @@ pub fn classify_win_path(path: &str) -> Result<ClipItem, String> {
     bad("Ruta no absoluta")
 }
 
-/// Ruta con la que este proceso lee la raíz del árbol: la de Windows tal cual; en WSL, `\\wsl.localhost\<distro>\…` si
-/// corremos en Windows (donde no existe la ruta Linux) y la propia ruta Linux en cualquier otro caso.
-fn fs_root_path(root: &Root) -> std::path::PathBuf {
-    match root {
-        Root::Local { path } => std::path::PathBuf::from(path),
-        Root::Wsl { distro, path } => {
-            if cfg!(windows) {
-                std::path::PathBuf::from(format!(
-                    r"\\wsl.localhost\{}\{}",
-                    distro,
-                    path.trim_start_matches('/').replace('/', "\\")
-                ))
-            } else {
-                std::path::PathBuf::from(path)
-            }
-        }
-    }
-}
-
-/// Story 119: aviso (S295) para lo que el árbol no mostrará porque lo ignora `.gitignore` o `.git/info/exclude`.
-/// `rels` son rutas relativas al árbol (`/`). Lectura puntual de las reglas de su cadena de carpetas; sin coste en reposo.
-/// `None` si nada está oculto por una regla identificable. Equivale a [`hidden_notice`] con «Ocultar ignorados» activo y
-/// sin patrones del usuario.
-pub fn hidden_by_ignore_notice(root: &Root, rels: &[String]) -> Option<String> {
-    hidden_notice(root, rels, true, &PatternSet::default())
-}
-
-/// Sugerencia que acompaña al aviso cuando lo oculta una regla de git (story 114): el interruptor de la cabecera del árbol.
-pub const SHOW_IGNORED_HINT: &str =
-    "Puedes verlo con «Mostrar ignorados» (ojo de la cabecera del árbol)";
-
-/// Story 119 + 114: como [`hidden_by_ignore_notice`] pero respetando lo que el árbol realmente oculta. Con
-/// `hide_git = false` («Mostrar ignorados» activo) las reglas de git NO avisan (el elemento se ve, atenuado); los
-/// `patterns` del usuario (`hidden_patterns`) avisan siempre que oculten algo. Cuando la causa es una regla de git, el aviso
-/// sugiere el interruptor de la cabecera del árbol.
-pub fn hidden_notice(
-    root: &Root,
-    rels: &[String],
-    hide_git: bool,
-    patterns: &PatternSet,
-) -> Option<String> {
-    let base = fs_root_path(root);
-    let filter = hide_git.then(|| agm_tree::Filter::new(&base));
-    let mut git_hits: Vec<(&str, agm_tree::IgnoreReason)> = Vec::new();
-    let mut pat_hits: Vec<(&str, &str)> = Vec::new();
-    for rel in rels {
-        // Un patrón del usuario manda: oculta aunque git no ignore el archivo.
-        if let Some(p) = patterns.first_hiding(rel) {
-            pat_hits.push((rel, p));
-            continue;
-        }
-        let Some(filter) = &filter else { continue };
-        let full = rel.split('/').fold(base.clone(), |p, c| p.join(c));
-        let is_dir = full.is_dir();
-        if let Some(r) = filter.why_ignored(&full, is_dir) {
-            git_hits.push((rel, r));
-        }
-    }
-    let n = git_hits.len() + pat_hits.len();
-    // Primero lo que haya oculto por regla de git (mensaje de la 119); si no, el patrón del usuario.
-    let (name, rule, hint) = if let Some((rel, r)) = git_hits.first() {
-        let rule = match &r.via {
-            Some(v) => format!(
-                "la regla `{}` de {} (carpeta «{}» ignorada)",
-                r.pattern, r.source, v
-            ),
-            None => format!("la regla `{}` de {}", r.pattern, r.source),
-        };
-        (base_name(rel), rule, true)
+/// Solo los patrones propios de AGCIA pueden ocultar una ruta recién creada.
+/// Las reglas de Git se muestran como metadatos y no requieren leer el disco aquí.
+pub fn hidden_notice(rels: &[String], patterns: &PatternSet) -> Option<String> {
+    let mut hits = rels.iter().filter_map(|rel| {
+        patterns
+            .first_hiding(rel)
+            .map(|pattern| (base_name(rel), pattern))
+    });
+    let (name, pattern) = hits.next()?;
+    let n = 1 + hits.count();
+    Some(if n == 1 {
+        format!("Guardado «{name}». Lo oculta el patrón `{pattern}` de Ajustes.")
     } else {
-        let (rel, p) = pat_hits.first()?;
-        (
-            base_name(rel),
-            format!("el patrón `{p}` de Ajustes (archivos ocultos)"),
-            false,
+        format!(
+            "Se guardaron {n} elementos ocultos. El patrón `{pattern}` de Ajustes oculta «{name}»."
         )
-    };
-    let head = if n == 1 {
-        format!("Guardado «{name}», pero no se muestra: lo oculta {rule}")
-    } else {
-        format!("Guardados {n} elementos que no se muestran (p. ej. «{name}»): los oculta {rule}")
-    };
-    Some(if hint {
-        format!("{head}. {SHOW_IGNORED_HINT}")
-    } else {
-        head
     })
 }
 
