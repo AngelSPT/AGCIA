@@ -1,6 +1,6 @@
 # Estado del proyecto — gestor-multiproyecto
 
-**Feature activa:** v1.10 — Desarrollo Android en AGCIA Desktop (189–190)
+**Feature activa:** v1.11 — AGCIA Remote en Desktop (191)
 **Fase:** completado
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
@@ -203,10 +203,14 @@
 | 188 | [Paleta de Man's Best Friend](docs/qa/188.md) | completada | Colores tomados de la portada facilitada. QA aprobada y comprobación visual en Windows. Se conservan los otros ocho temas. |
 | 189 | [Diagnóstico Android y dispositivos](docs/stories/189-android-diagnostico.md) | completada | FR-125, FR-126 y NFR-11. [QA aprobada](docs/qa/189.md) en Windows y WSL. |
 | 190 | [Iniciar un AVD, compilar y probar](docs/stories/190-android-acciones.md) | completada | FR-127, FR-128 y NFR-11. [QA aprobada](docs/qa/190.md). Arranque de AVD y tareas Gradle confirmadas. |
+| 191 | [AGCIA Remote en Desktop](docs/stories/191-agcia-remote.md) | completada | FR-129 a FR-131 y NFR-12. [QA aprobada](docs/qa/191.md). Emparejamiento manual, lectura local de un proyecto, revocación y seguimiento de Mobile. |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
 ## Supuestos tomados por las personas
+- S358 (PM, [PRD §10](docs/prd.md)). CLI Rust voluntaria en `127.0.0.1`, un proyecto y un dispositivo por ejecución. Alta manual de un uso con prueba de clave y confirmación local. Lectura durante un máximo de cinco minutos sin renovación y revocación inmediata.
+- S359 (PM, [PRD §10](docs/prd.md)). Probar el subconjunto de contrato 1.0.0 de Mobile (`4179d1f`) con cliente simulado. Quedan pendientes HTTPS privado por Tailscale Serve, revisión de seguridad y validación extremo a extremo. Sin instalación ni teléfono real.
+- S360 (PM, [PRD §10](docs/prd.md)). Seguimiento local de cambios relevantes del contrato y cliente de Mobile fuera de AGCIA, sin avisos duplicados ni bucles entre repositorios.
 - S355 (PM, [PRD §9](docs/prd.md)). Primera entrega para proyectos Android nativos con Gradle en la raíz. El SDK de compilación, JDK y wrapper corresponden al entorno del proyecto, Windows o su distribución WSL. ADB y el emulador externo usan Windows.
 - S356 (PM, [PRD §9](docs/prd.md)). Un AVD existente por vez, aceleración de hardware y gráficos automáticos. Compilación de depuración y pruebas unitarias independientes del dispositivo. La instalación de la APK, el lanzamiento de la app, la parada de emuladores propios y Logcat quedan para después. AGCIA Remote es otro proyecto.
 - S357 (PM, [PRD §9](docs/prd.md)). Sin actividad Android en reposo. Se propone un sobrecoste mediano máximo del 5 % frente a la compilación incremental directa en el mismo entorno, pendiente de medición.
@@ -335,6 +339,12 @@ olders.json`; tope de recientes 10.
 - Notas de consumo de cuota: —
 
 ## Última sesión
+
+- Fecha: 2026-12-22
+- Resumen — La [historia 191](docs/qa/191.md) añadió `agm-remote`, una CLI voluntaria en WSL. Se validaron cinco operaciones contra el contrato 1.0.0 de Mobile (`4179d1f`) con claves de ensayo y tmux aislado. Las sesiones se identifican sin revelar su contenido y el estado del turno queda en `unknown`. Se comprobó el temporizador de usuario `agcia-watch-mobile.timer`, que revisa los cambios del cliente y del contrato cada cinco minutos mientras siga activa la sesión de WSL.
+- Siguiente paso — Contrastar el [perfil de firma](docs/agcia-remote.md) con la implementación de S4 en Android y repetir la prueba de contrato cuando cambie. La variante real sigue sin transporte. Quedan pendientes la revisión de seguridad, HTTPS en la red privada y la prueba con teléfono. Los envíos y las aprobaciones siguen cerrados.
+
+### Cierre de la historia 190
 
 - Fecha: 2026-12-22
 - Resumen — Primera entrega de Android en AGCIA Desktop. La [historia 189](docs/qa/189.md) quedó en `25f6ca3`. La [190](docs/qa/190.md) añade el arranque confirmado de un perfil externo, la comprobación de su serie y estado de arranque, compilación de depuración y pruebas unitarias con resultados por proyecto. Verificación real en Windows con una app y un AVD temporales. Pasaron 1.402 pruebas de regresión en WSL, con 9 omitidas. Se mantiene la instalación del usuario. [AGCIA Remote](prompt.md) tiene un encargo independiente.

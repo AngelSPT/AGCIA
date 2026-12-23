@@ -485,3 +485,24 @@ Quien trabaja en un proyecto Android puede comprobar su entorno, iniciar un disp
 1. Seleccionar módulo y variante, transferir la APK desde WSL si corresponde, instalarla por serie y lanzar o detener la aplicación.
 2. Detener a petición solo emuladores iniciados por AGCIA, filtrar Logcat por dispositivo y aplicación con historial limitado, y añadir pruebas instrumentadas.
 3. Incorporar tareas de Flutter y React Native y evaluar la vista integrada del dispositivo según consumo y latencia. AGCIA Remote se desarrolla en un proyecto independiente.
+
+## 10. AGCIA Remote en Desktop
+
+### Historia 191 — Autorizar la lectura de un proyecto desde el PC
+
+Mobile completó S1–S3 con datos simulados. Para avanzar en S4, quien trabaja en Desktop debe poder compartir el estado de las sesiones de un proyecto, comprobar qué dispositivo ha autorizado y retirar el acceso de inmediato. La referencia es `../agcia-android-remote/docs/contract/contract.json` 1.0.0, revisión `4179d1f`.
+
+- **FR-129. Alta voluntaria.** El usuario inicia el servicio para un proyecto explícito. Desde el PC facilita un secreto efímero de un uso. En `POST /v1/pairings` y `POST /v1/pairings/{pairing_id}/confirm`, exigir prueba de posesión de la clave y confirmación local de la huella, el proyecto y el permiso `read` antes de conceder acceso. El desafío dura como máximo 60 s. Rechazar proyectos o permisos distintos.
+- **FR-130. Lectura acotada.** Con sesión válida, `GET /v1/capabilities` declara solo lo disponible y `GET /v1/snapshot` devuelve una instantánea coherente de sesiones reales del proyecto autorizado. Usar identificadores opacos y metadatos de estado. Omitir rutas, comandos, mensajes y contenido de archivos. Distinguir un proyecto sin sesiones de un fallo de lectura. No deducir el fin de turno a partir del silencio.
+- **FR-131. Retirada de acceso.** Revocar en el PC o desde el dispositivo autenticado mediante `DELETE /v1/devices/{device_id}`. Invalidar de inmediato su autorización y sesión. Al detener el servicio se pierden las altas y credenciales. Mantener cerrados los envíos, aprobaciones, historial, Git, eventos y acceso directo al sistema.
+- **NFR-12.** Cero puertos, procesos y sondeos de Remote en el arranque habitual de Desktop. Limitar peticiones, tiempo de espera y tamaños. Respetar correlación, idempotencia y errores del contrato. Evitar secretos y datos privados en registros y errores.
+
+### Supuestos
+
+- **S358.** Basta una CLI local de Rust en `127.0.0.1` y alta manual para un dispositivo por ejecución, con acceso de hasta cinco minutos sin renovación. Documentar las decisiones de autenticación pendientes de acuerdo con Mobile.
+- **S359.** La publicación privada por HTTPS con Tailscale Serve, la revisión de seguridad y las pruebas extremo a extremo se validarán por separado. La historia no modifica Android, instala componentes ni conecta teléfonos.
+- **S360.** El seguimiento local de Mobile se ejecuta fuera de AGCIA. Revisar cambios relevantes del contrato y del cliente, deduplicar avisos e ignorar actualizaciones de seguimiento recíproco. Un cambio detectado no habilita el transporte.
+
+### Verificación
+
+Probar por loopback con cliente, claves y proyectos de prueba. Validar respuestas contra los esquemas de Mobile y comprobar alta denegada, expiración, repetición, aislamiento entre proyectos, lectura actualizada, escritura rechazada y revocación. Simular cambios relevantes e irrelevantes de Mobile sin activar el observador del otro repositorio. Registrar por separado lo pendiente de validar en la red privada.

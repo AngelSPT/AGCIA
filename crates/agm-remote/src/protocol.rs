@@ -1,0 +1,898 @@
+//! Perfil de autenticación de Desktop, arquitectura §21. El servidor serializa
+//! las transiciones y suelta el bloqueo mientras consulta tmux.
+use std::collections::{HashSet, VecDeque};
+use std::time::{Duration, Instant};
+
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine};
+use http::{HeaderMap, Method, Request, Response};
+use ring::{digest, hmac, rand, signature};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use time::{format_description::well_known::Rfc3339, OffsetDateTime};
+
+type Input = Request<Vec<u8>>;
+type Output = Response<Vec<u8>>;
+const MINUTE: Duration = Duration::from_secs(60);
+const ACCESS: Duration = Duration::from_secs(300);
+const CREATE: &str = "/v1/pairings";
+const SECRET: &str = "x-agcia-pairing-secret";
+const AUTH: &str = "authorization";
+const IDEM: &str = "idempotency-key";
+
+pub enum Decision {
+    Reply(Output),
+    Snapshot,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Create {
+    device_public_key: String,
+    device_label: String,
+    requested_project_ids: Vec<String>,
+    requested_permissions: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Confirm {
+    device_public_key: String,
+    proof: String,
+    permissions_acknowledged: Vec<String>,
+}
+
+// El reloj monotónico impide prolongar la concesión al atrasar el reloj.
+// UTC también hace caducar el permiso si el equipo estuvo suspendido.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Deadline {
+    monotonic: Instant,
+    utc: OffsetDateTime,
+}
+
+impl Deadline {
+    fn after(ttl: Duration) -> Self {
+        Self {
+            monotonic: Instant::now() + ttl,
+            utc: OffsetDateTime::now_utc() + ttl,
+        }
+    }
+
+    fn expired(self) -> bool {
+        Instant::now() >= self.monotonic || OffsetDateTime::now_utc() >= self.utc
+    }
+}
+
+struct Pairing {
+    id: String,
+    public_key: Vec<u8>,
+    challenge: String,
+    until: Deadline,
+    approved: bool,
+}
+
+struct Access {
+    device_id: String,
+    token_tag: hmac::Tag,
+    until: Deadline,
+}
+
+struct Receipt {
+    key: String,
+    method: Method,
+    path: String,
+    body_hash: String,
+    status: u16,
+    payload: Value,
+}
+
+#[derive(Default)]
+struct Window(VecDeque<Instant>);
+
+impl Window {
+    fn admit(&mut self, max: usize, now: Instant) -> Result<(), u16> {
+        while self
+            .0
+            .front()
+            .is_some_and(|t| now.duration_since(*t) >= MINUTE)
+        {
+            self.0.pop_front();
+        }
+        if self.0.len() >= max {
+            let elapsed = now.duration_since(self.0[0]).as_secs();
+            return Err((MINUTE.as_secs() - elapsed) as u16);
+        }
+        self.0.push_back(now);
+        Ok(())
+    }
+}
+
+pub struct Protocol {
+    project_id: String,
+    pc_id: String,
+    secret: String,
+    secret_until: Deadline,
+    local_key: hmac::Key,
+    pairing: Option<Pairing>,
+    access: Option<Access>,
+    revoked: bool,
+    // Acotados por las ventanas, la duración de la clave y tres escrituras.
+    nonces: HashSet<String>,
+    receipts: Vec<Receipt>,
+    attempts: Window,
+    reads: Window,
+    writes: Window,
+}
+
+fn random_id() -> String {
+    let bytes = rand::generate::<[u8; 32]>(&rand::SystemRandom::new()).expect("RNG");
+    B64.encode(bytes.expose())
+}
+
+fn hash(bytes: impl AsRef<[u8]>) -> String {
+    B64.encode(digest::digest(&digest::SHA256, bytes.as_ref()))
+}
+
+fn timestamp(at: OffsetDateTime) -> String {
+    at.format(&Rfc3339).expect("fecha UTC RFC 3339")
+}
+
+fn single<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    let mut values = headers.get_all(name).iter();
+    let value = values.next()?.to_str().ok()?;
+    (values.next().is_none() && !value.is_empty()).then_some(value)
+}
+
+fn identifier<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    single(headers, name).filter(|s| s.len() <= 200 && s.bytes().all(|c| c.is_ascii_graphic()))
+}
+
+fn reply(headers: &HeaderMap, status: u16, mut payload: Value) -> Output {
+    let id = identifier(headers, "x-request-id")
+        .map(str::to_owned)
+        .unwrap_or_else(random_id);
+    payload["request_id"] = json!(id);
+    Response::builder()
+        .status(status)
+        .header("content-type", "application/json")
+        .header("cache-control", "no-store")
+        .header("x-request-id", id)
+        .body(serde_json::to_vec(&payload).expect("JSON"))
+        .expect("cabeceras válidas")
+}
+
+pub fn error(headers: &HeaderMap, status: u16) -> Output {
+    let code = match status {
+        401 => "unauthorized",
+        403 => "forbidden",
+        404 => "not_found",
+        409 => "idempotency_conflict",
+        410 => "request_expired",
+        422 => "unsupported_capability",
+        429 => "rate_limited",
+        503 => "unavailable",
+        _ => "invalid_request",
+    };
+    reply(
+        headers,
+        status,
+        json!({
+            "error":{"code":code, "message":code, "retryable":matches!(status, 408 | 429 | 503)}
+        }),
+    )
+}
+
+#[derive(PartialEq, Eq, Clone, Copy)]
+enum Operation {
+    Create,
+    Confirm,
+    Revoke,
+    Capabilities,
+    Snapshot,
+}
+
+fn route(req: &Input) -> Result<Operation, u16> {
+    let path = req.uri().path();
+    let segment = |id: &str| !id.is_empty() && !id.contains('/');
+    match (req.method(), path) {
+        (&Method::POST, CREATE) => Ok(Operation::Create),
+        (&Method::POST, _)
+            if path
+                .strip_prefix("/v1/pairings/")
+                .and_then(|s| s.strip_suffix("/confirm"))
+                .is_some_and(segment) =>
+        {
+            Ok(Operation::Confirm)
+        }
+        (&Method::DELETE, _) if path.strip_prefix("/v1/devices/").is_some_and(segment) => {
+            Ok(Operation::Revoke)
+        }
+        (&Method::GET, "/v1/capabilities") => Ok(Operation::Capabilities),
+        (&Method::GET, "/v1/snapshot") => Ok(Operation::Snapshot),
+        _ if path.starts_with("/v1/") => Err(422),
+        _ => Err(404),
+    }
+}
+
+fn verify(key: &[u8], message: &str, signature: &str) -> Result<(), u16> {
+    let der = B64.decode(signature).map_err(|_| 401u16)?;
+    signature::UnparsedPublicKey::new(&signature::ECDSA_P256_SHA256_ASN1, key)
+        .verify(message.as_bytes(), &der)
+        .map_err(|_| 401)
+}
+
+impl Protocol {
+    pub fn new() -> Self {
+        Self {
+            project_id: random_id(),
+            pc_id: random_id(),
+            secret: random_id(),
+            secret_until: Deadline::after(MINUTE),
+            local_key: hmac::Key::generate(hmac::HMAC_SHA256, &rand::SystemRandom::new())
+                .expect("RNG"),
+            pairing: None,
+            access: None,
+            revoked: false,
+            nonces: HashSet::new(),
+            receipts: Vec::new(),
+            attempts: Window::default(),
+            reads: Window::default(),
+            writes: Window::default(),
+        }
+    }
+
+    pub fn project_id(&self) -> &str {
+        &self.project_id
+    }
+
+    pub fn secret(&self) -> &str {
+        &self.secret
+    }
+
+    pub fn pending(&self) -> Option<(String, String)> {
+        let p = self.pairing.as_ref()?;
+        (!self.revoked && !p.approved && !p.until.expired())
+            .then(|| (p.id.clone(), hash(&p.public_key)))
+    }
+
+    pub fn approve(&mut self, id: &str) -> bool {
+        let Some(p) = &mut self.pairing else {
+            return false;
+        };
+        if self.revoked || p.id != id || p.approved || p.until.expired() {
+            return false;
+        }
+        p.approved = true;
+        true
+    }
+
+    pub fn revoke(&mut self) {
+        self.revoked = true;
+        self.secret.clear();
+        self.receipts.retain(|r| r.method == Method::DELETE);
+    }
+
+    fn limit(&mut self, req: &Input) -> Result<(), u16> {
+        let now = Instant::now();
+        if req.method() == Method::GET {
+            return self.reads.admit(60, now);
+        }
+        self.writes.admit(10, now)?;
+        if req.method() == Method::POST && req.uri().path() == CREATE {
+            self.attempts.admit(5, now)?;
+        }
+        Ok(())
+    }
+
+    pub fn handle(&mut self, req: &Input) -> Decision {
+        if let Err(seconds) = self.limit(req) {
+            let mut res = error(req.headers(), 429);
+            res.headers_mut().insert("retry-after", seconds.into());
+            return Decision::Reply(res);
+        }
+        self.dispatch(req)
+            .unwrap_or_else(|status| Decision::Reply(error(req.headers(), status)))
+    }
+
+    fn bearer<'a>(&self, headers: &'a HeaderMap) -> Result<&'a str, u16> {
+        let token = single(headers, AUTH)
+            .and_then(|s| s.strip_prefix("Bearer "))
+            .ok_or(401u16)?;
+        let access = self.access.as_ref().ok_or(401u16)?;
+        hmac::verify(&self.local_key, token.as_bytes(), access.token_tag.as_ref())
+            .map_err(|_| 401u16)?;
+        if access.until.expired() {
+            return Err(401);
+        }
+        Ok(token)
+    }
+
+    fn credential<'a>(&self, op: Operation, headers: &'a HeaderMap) -> Result<&'a str, u16> {
+        // Solo una baja previa puede consultarse después de revocar.
+        if self.revoked && (op != Operation::Revoke || self.receipts.is_empty()) {
+            return Err(401);
+        }
+        match op {
+            Operation::Create if !headers.contains_key(AUTH) => {
+                let secret = single(headers, SECRET).ok_or(401u16)?;
+                let expected = hmac::sign(&self.local_key, self.secret.as_bytes());
+                hmac::verify(&self.local_key, secret.as_bytes(), expected.as_ref())
+                    .map_err(|_| 401u16)?;
+                let until = self.pairing.as_ref().map_or(self.secret_until, |p| p.until);
+                if until.expired() {
+                    return Err(410);
+                }
+                Ok(secret)
+            }
+            Operation::Confirm if !headers.contains_key(SECRET) && !headers.contains_key(AUTH) => {
+                let pairing = self.pairing.as_ref().ok_or(401u16)?;
+                // Una confirmación ya efectuada se puede recuperar hasta que venza el token.
+                let until = self.access.as_ref().map_or(pairing.until, |a| a.until);
+                if until.expired() {
+                    return Err(410);
+                }
+                Ok("")
+            }
+            Operation::Revoke | Operation::Capabilities | Operation::Snapshot
+                if !headers.contains_key(SECRET) =>
+            {
+                self.bearer(headers)
+            }
+            _ => Err(401),
+        }
+    }
+
+    fn dispatch(&mut self, req: &Input) -> Result<Decision, u16> {
+        let op = route(req)?;
+        let headers = req.headers();
+        let path = req.uri().path();
+        if req.uri().query().is_some() || req.uri().scheme().is_some() {
+            return Err(400);
+        }
+        let request_id = identifier(headers, "x-request-id").ok_or(400u16)?;
+        let key = if req.method() == Method::GET {
+            if headers.contains_key(IDEM) {
+                return Err(400);
+            }
+            ""
+        } else {
+            identifier(headers, IDEM).ok_or(400u16)?
+        };
+        if req.method() == Method::POST
+            && !single(headers, "content-type").is_some_and(|s| {
+                s.split(';')
+                    .next()
+                    .unwrap_or_default()
+                    .trim()
+                    .eq_ignore_ascii_case("application/json")
+            })
+        {
+            return Err(400);
+        }
+        let credential = self.credential(op, headers)?;
+        let nonce = single(headers, "x-agcia-nonce")
+            .filter(|s| B64.decode(s).is_ok_and(|v| v.len() == 16))
+            .ok_or(401u16)?;
+        let signature = single(headers, "x-agcia-signature").ok_or(401u16)?;
+        let body_hash = hash(req.body());
+        let signed = format!(
+            "AGCIA-1\n{}\n{path}\n{request_id}\n{key}\n{nonce}\n{body_hash}\n{}",
+            req.method(),
+            hash(credential)
+        );
+        // En el primer intercambio la única clave disponible está en el JSON.
+        // Desde entonces toda escritura, incluidos los reintentos, usa la clave vinculada.
+        let creation = if self.pairing.is_none() {
+            let body: Create = serde_json::from_slice(req.body()).map_err(|_| 400u16)?;
+            let public_key = B64.decode(&body.device_public_key).map_err(|_| 400u16)?;
+            verify(&public_key, &signed, signature)?;
+            Some((body, public_key))
+        } else {
+            let pairing = self.pairing.as_ref().ok_or(401u16)?;
+            verify(&pairing.public_key, &signed, signature)?;
+            None
+        };
+        if !self.nonces.insert(nonce.to_owned()) {
+            return Err(401);
+        }
+
+        if let Some(receipt) = self.receipts.iter().find(|r| r.key == key) {
+            if receipt.method != *req.method()
+                || receipt.path != path
+                || receipt.body_hash != body_hash
+            {
+                return Err(409);
+            }
+            return Ok(Decision::Reply(reply(
+                headers,
+                receipt.status,
+                receipt.payload.clone(),
+            )));
+        }
+        if self.revoked {
+            return Err(401);
+        }
+        if req.method() != Method::POST && !req.body().is_empty() {
+            return Err(400);
+        }
+        let (status, payload) = match op {
+            Operation::Create => {
+                let (body, public_key) = creation.ok_or(401u16)?;
+                (201, self.create(body, public_key)?)
+            }
+            Operation::Confirm => (200, self.confirm(req)?),
+            Operation::Revoke => {
+                let access = self.access.as_ref().ok_or(401u16)?;
+                if path.strip_prefix("/v1/devices/") != Some(&access.device_id) {
+                    return Err(403);
+                }
+                let ack = json!({"device_id":access.device_id,"revoked":true,"revoked_at":timestamp(OffsetDateTime::now_utc())});
+                self.revoke();
+                (200, ack)
+            }
+            Operation::Snapshot => return Ok(Decision::Snapshot),
+            Operation::Capabilities => {
+                return Ok(Decision::Reply(reply(headers, 200, capabilities())))
+            }
+        };
+        self.receipts.push(Receipt {
+            key: key.into(),
+            method: req.method().clone(),
+            path: path.into(),
+            body_hash,
+            status,
+            payload: payload.clone(),
+        });
+        Ok(Decision::Reply(reply(headers, status, payload)))
+    }
+
+    fn create(&mut self, body: Create, public_key: Vec<u8>) -> Result<Value, u16> {
+        if !(1..=100).contains(&body.device_label.chars().count()) {
+            return Err(400);
+        }
+        if body.requested_project_ids != [self.project_id.as_str()]
+            || body.requested_permissions != ["read"]
+        {
+            return Err(403);
+        }
+        if self.secret_until.expired() {
+            return Err(410);
+        }
+        let p = Pairing {
+            id: random_id(),
+            public_key,
+            challenge: random_id(),
+            until: Deadline::after(MINUTE),
+            approved: false,
+        };
+        let payload = json!({
+            "pairing_id":p.id, "challenge":p.challenge,
+            "server_fingerprint":hash(&self.pc_id), "expires_at":timestamp(p.until.utc)
+        });
+        self.pairing = Some(p);
+        Ok(payload)
+    }
+
+    fn confirm(&mut self, req: &Input) -> Result<Value, u16> {
+        let p = self.pairing.as_ref().ok_or(401u16)?;
+        if self.access.is_some() || req.uri().path() != format!("{CREATE}/{}/confirm", p.id) {
+            return Err(403);
+        }
+        let body: Confirm = serde_json::from_slice(req.body()).map_err(|_| 400u16)?;
+        if body.device_public_key != B64.encode(&p.public_key)
+            || body.permissions_acknowledged != ["read"]
+        {
+            return Err(403);
+        }
+        verify(&p.public_key, &p.challenge, &body.proof)?;
+        if !p.approved {
+            return Err(403);
+        }
+        if p.until.expired() {
+            return Err(410);
+        }
+        let token = random_id();
+        let access = Access {
+            token_tag: hmac::sign(&self.local_key, token.as_bytes()),
+            device_id: random_id(),
+            until: Deadline::after(ACCESS),
+        };
+        let payload = json!({
+            "device_id":access.device_id, "access_token":token, "expires_at":timestamp(access.until.utc),
+            "granted_permissions":["read"], "granted_project_ids":[self.project_id]
+        });
+        self.access = Some(access);
+        Ok(payload)
+    }
+
+    /// Solo para la misma solicitud que devolvió Decision::Snapshot. Revalidar
+    /// tras el await antes de entregar ninguna información del proyecto.
+    pub fn finish(&self, req: &Input, sessions: Result<Vec<String>, ()>) -> Output {
+        let headers = req.headers();
+        if self.revoked || self.bearer(headers).is_err() {
+            return error(headers, 401);
+        }
+        let Ok(sessions) = sessions else {
+            return error(headers, 503);
+        };
+        let at = timestamp(OffsetDateTime::now_utc());
+        let caps = json!({"snapshot.get":{"supported":true}});
+        let opaque = |id: &str| B64.encode(hmac::sign(&self.local_key, id.as_bytes()));
+        let sessions: Vec<_> = sessions.iter().map(|id| json!({
+            "pc_id":self.pc_id, "project_id":self.project_id, "provider":"other",
+            "session_id":opaque(&format!("session/{id}")), "turn_id":opaque(&format!("turn/{id}")),
+            "generation":0, "status":"unknown", "updated_at":at, "capabilities":caps
+        })).collect();
+        let snapshot = json!({
+            "snapshot_id":random_id(), "cursor":random_id(), "generated_at":at,
+            "projects":[{"pc_id":self.pc_id, "project_id":self.project_id, "name":"Proyecto", "capabilities":caps}],
+            "sessions":sessions
+        });
+        let response = reply(headers, 200, snapshot);
+        if self.bearer(headers).is_err() {
+            return error(headers, 401);
+        }
+        response
+    }
+}
+
+fn capabilities() -> Value {
+    json!({
+        "api_versions":["v1"],"selected_api_version":"v1","desktop_build":env!("CARGO_PKG_VERSION"),
+        "limits":{"page_size_max":50,"instruction_utf8_bytes_max":8192,"git_diff_utf8_bytes_max":131072},
+        "capabilities":{
+            "pairing.create":{"supported":true},
+            "pairing.confirm":{"supported":true},
+            "auth.revoke_device":{"supported":true},
+            "capabilities.list":{"supported":true},
+            "snapshot.get":{"supported":true}
+        },
+        "providers":[]
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ring::signature::{EcdsaKeyPair, KeyPair, ECDSA_P256_SHA256_ASN1_SIGNING};
+
+    struct Client(EcdsaKeyPair);
+
+    impl Client {
+        fn new() -> Self {
+            let rng = rand::SystemRandom::new();
+            let alg = &ECDSA_P256_SHA256_ASN1_SIGNING;
+            let pkcs8 = EcdsaKeyPair::generate_pkcs8(alg, &rng).unwrap();
+            Self(EcdsaKeyPair::from_pkcs8(alg, pkcs8.as_ref(), &rng).unwrap())
+        }
+
+        fn sign(&self, text: &str) -> String {
+            B64.encode(
+                self.0
+                    .sign(&rand::SystemRandom::new(), text.as_bytes())
+                    .unwrap(),
+            )
+        }
+
+        fn request(&self, path: &str, key: &str, body: &str, credential: &str) -> Input {
+            let method = if key.is_empty() {
+                "GET"
+            } else if path.starts_with("/v1/devices/") {
+                "DELETE"
+            } else {
+                "POST"
+            };
+            let id = random_id();
+            let nonce = B64.encode(&random_id().as_bytes()[..16]);
+            let signed = [
+                "AGCIA-1",
+                method,
+                path,
+                &id,
+                key,
+                &nonce,
+                &hash(body),
+                &hash(credential),
+            ]
+            .join("\n");
+            let mut builder = Request::builder()
+                .method(method)
+                .uri(path)
+                .header("X-Request-Id", id)
+                .header("X-AGCIA-Nonce", nonce)
+                .header("X-AGCIA-Signature", self.sign(&signed));
+            if !key.is_empty() {
+                builder = builder.header("Idempotency-Key", key);
+            }
+            if method == "POST" {
+                builder = builder.header("Content-Type", "application/json; charset=utf-8");
+                if path == CREATE {
+                    builder = builder.header(SECRET, credential);
+                }
+            } else {
+                builder = builder.header(AUTH, format!("Bearer {credential}"));
+            }
+            builder.body(body.as_bytes().to_vec()).unwrap()
+        }
+
+        fn body(&self, p: &Protocol) -> Value {
+            json!({
+                "device_label":"Móvil", "device_public_key":B64.encode(self.0.public_key()),
+                "requested_permissions":["read"], "requested_project_ids":[p.project_id()]
+            })
+        }
+
+        fn begin(&self, p: &mut Protocol) -> (String, String) {
+            let req = self.request(CREATE, "alta", &self.body(p).to_string(), p.secret());
+            let response = check(p, &req, 201);
+            let (pairing, fingerprint) = p.pending().unwrap();
+            assert_eq!(response["pairing_id"], pairing);
+            assert_eq!(fingerprint, hash(self.0.public_key()));
+            let confirmation = json!({
+                "device_public_key":B64.encode(self.0.public_key()),
+                "proof":self.sign(response["challenge"].as_str().unwrap()),
+                "permissions_acknowledged":["read"]
+            });
+            (
+                format!("{CREATE}/{pairing}/confirm"),
+                confirmation.to_string(),
+            )
+        }
+
+        fn grant(&self, p: &mut Protocol) -> (String, String, Value) {
+            let (path, body) = self.begin(p);
+            assert!(p.approve(&p.pending().unwrap().0));
+            let result = check(p, &self.request(&path, "confirmar", &body, ""), 200);
+            (path, body, result)
+        }
+    }
+
+    fn check(p: &mut Protocol, req: &Input, expected: u16) -> Value {
+        let Decision::Reply(response) = p.handle(req) else {
+            panic!("lectura inesperada")
+        };
+        assert_eq!(response.status(), expected);
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        assert_eq!(
+            response.headers()["x-request-id"],
+            req.headers()["x-request-id"]
+        );
+        let value: Value = serde_json::from_slice(response.body()).unwrap();
+        assert_eq!(
+            value["request_id"],
+            req.headers()["x-request-id"].to_str().unwrap()
+        );
+        if expected >= 400 {
+            assert!(value["error"]["code"].is_string());
+            assert_eq!(value.as_object().unwrap().len(), 2);
+        }
+        value
+    }
+
+    #[test]
+    fn exact_scope_and_local_approval_are_required() {
+        let mut p = Protocol::new();
+        let c = Client::new();
+        let mut other = c.body(&p);
+        other["requested_project_ids"] = json!([p.project_id(), "otro"]);
+        let mut extra = c.body(&p);
+        extra["requested_permissions"] = json!(["read", "instruction.submit"]);
+        for body in [other, extra] {
+            let req = c.request(CREATE, "alta", &body.to_string(), p.secret());
+            check(&mut p, &req, 403);
+        }
+        let req = c.request(CREATE, "alta", &c.body(&p).to_string(), "otro");
+        check(&mut p, &req, 401);
+        assert!(p.pending().is_none());
+
+        let (path, body) = c.begin(&mut p);
+        assert!(!p.approve("otra"));
+        check(&mut p, &c.request(&path, "confirmar", &body, ""), 403);
+        assert!(p.approve(&p.pending().unwrap().0));
+        let mut wrong: Value = serde_json::from_str(&body).unwrap();
+        wrong["proof"] = json!(c.sign("otro desafío"));
+        check(
+            &mut p,
+            &c.request(&path, "prueba", &wrong.to_string(), ""),
+            401,
+        );
+        check(
+            &mut p,
+            &Client::new().request(&path, "otro", &body, ""),
+            401,
+        );
+        let ok = check(&mut p, &c.request(&path, "confirmar", &body, ""), 200);
+        assert_eq!(ok["granted_project_ids"], json!([p.project_id()]));
+        assert_eq!(ok["granted_permissions"], json!(["read"]));
+    }
+
+    #[test]
+    fn retries_keep_expiration_and_require_new_nonces_with_identical_bytes() {
+        let mut p = Protocol::new();
+        let c = Client::new();
+        let create = c.body(&p).to_string();
+        let secret = p.secret().to_owned();
+        let (path, body) = c.begin(&mut p);
+        let retry = c.request(CREATE, "alta", &create, &secret);
+        let result = check(&mut p, &retry, 201);
+        assert_eq!(result["challenge"], p.pairing.as_ref().unwrap().challenge);
+        check(&mut p, &retry, 401);
+        check(&mut p, &c.request(CREATE, "otra", &create, &secret), 401);
+        check(
+            &mut p,
+            &c.request(CREATE, "alta", &(create + " "), &secret),
+            409,
+        );
+        assert!(p.approve(&p.pending().unwrap().0));
+        check(&mut p, &c.request(&path, "alta", &body, ""), 409);
+        let issued = check(&mut p, &c.request(&path, "ok", &body, ""), 200);
+        let until = p.access.as_ref().unwrap().until;
+        p.pairing.as_mut().unwrap().until.monotonic = Instant::now();
+        let again = check(&mut p, &c.request(&path, "ok", &body, ""), 200);
+        assert_ne!(again["request_id"], issued["request_id"]);
+        assert_eq!(again["access_token"], issued["access_token"]);
+        assert_eq!(again["expires_at"], issued["expires_at"]);
+        assert_eq!(p.access.as_ref().unwrap().until, until);
+        check(&mut p, &c.request(&path, "segunda", &body, ""), 403);
+    }
+
+    #[test]
+    fn access_expires_after_suspend_even_if_monotonic_time_stopped() {
+        let mut p = Protocol::new();
+        let c = Client::new();
+        let (_, _, grant) = c.grant(&mut p);
+        let access = p.access.as_mut().unwrap();
+        assert_eq!(grant["expires_at"], timestamp(access.until.utc));
+        access.until.utc = OffsetDateTime::now_utc();
+        let read = c.request(
+            "/v1/snapshot",
+            "",
+            "",
+            grant["access_token"].as_str().unwrap(),
+        );
+        check(&mut p, &read, 401);
+    }
+
+    #[test]
+    fn expirations_and_local_denial_fail_closed() {
+        let mut p = Protocol::new();
+        let c = Client::new();
+        p.secret_until.monotonic = Instant::now();
+        let expired = c.request(CREATE, "alta", &c.body(&p).to_string(), p.secret());
+        check(&mut p, &expired, 410);
+        for status in [401, 410] {
+            let mut p = Protocol::new();
+            let (path, body) = c.begin(&mut p);
+            let id = p.pending().unwrap().0;
+            if status == 401 {
+                p.revoke();
+            } else {
+                p.pairing.as_mut().unwrap().until.monotonic = Instant::now();
+            }
+            assert!(p.pending().is_none());
+            assert!(!p.approve(&id));
+            check(&mut p, &c.request(&path, "ok", &body, ""), status);
+        }
+        let mut p = Protocol::new();
+        let (path, body, grant) = c.grant(&mut p);
+        let read = c.request(
+            "/v1/snapshot",
+            "",
+            "",
+            grant["access_token"].as_str().unwrap(),
+        );
+        assert!(matches!(p.handle(&read), Decision::Snapshot));
+        p.access.as_mut().unwrap().until.monotonic = Instant::now();
+        assert_eq!(p.finish(&read, Ok(vec![])).status(), 401);
+        check(&mut p, &c.request(&path, "confirmar", &body, ""), 410);
+    }
+
+    #[test]
+    fn read_is_signed_and_session_metadata_is_opaque() {
+        let mut p = Protocol::new();
+        let c = Client::new();
+        let (_, _, grant) = c.grant(&mut p);
+        let token = grant["access_token"].as_str().unwrap();
+        let get = |path| c.request(path, "", "", token);
+        let read = get("/v1/snapshot");
+        check(&mut Protocol::new(), &read, 401);
+        check(
+            &mut p,
+            &Client::new().request("/v1/snapshot", "", "", token),
+            401,
+        );
+        check(&mut p, &get("/v1/snapshot?x=y"), 400);
+        check(&mut p, &get("/v1/stream"), 422);
+        let caps = check(&mut p, &get("/v1/capabilities"), 200);
+        assert_eq!(caps["capabilities"].as_object().unwrap().len(), 5);
+        for name in [AUTH, "x-agcia-nonce", "x-agcia-signature"] {
+            let mut bad = get("/v1/snapshot");
+            let duplicate = bad.headers()[name].clone();
+            bad.headers_mut().append(name, duplicate);
+            check(&mut p, &bad, 401);
+        }
+        assert!(matches!(p.handle(&read), Decision::Snapshot));
+        check(&mut p, &read, 401);
+        let snapshot = |sessions| {
+            let response = p.finish(&read, Ok(sessions));
+            assert_eq!(response.status(), 200);
+            assert!(!String::from_utf8_lossy(response.body()).contains("privado"));
+            serde_json::from_slice::<Value>(response.body()).unwrap()
+        };
+        let first = snapshot(vec!["privado".into()]);
+        let second = snapshot(vec!["otro".into(), "privado".into()]);
+        assert_eq!(first["sessions"][0]["status"], "unknown");
+        assert_eq!(
+            first["sessions"][0]["session_id"],
+            second["sessions"][1]["session_id"]
+        );
+        assert_ne!(
+            second["sessions"][0]["session_id"],
+            second["sessions"][1]["session_id"]
+        );
+        assert_eq!(snapshot(vec![])["sessions"], json!([]));
+        assert_eq!(p.finish(&read, Err(())).status(), 503);
+    }
+
+    #[test]
+    fn either_revocation_cancels_inflight_reads_and_cached_credentials() {
+        for remote in [true, false] {
+            let mut p = Protocol::new();
+            let c = Client::new();
+            let (path, body, grant) = c.grant(&mut p);
+            let token = grant["access_token"].as_str().unwrap();
+            let get = || c.request("/v1/snapshot", "", "", token);
+            let read = get();
+            assert!(matches!(p.handle(&read), Decision::Snapshot));
+            if remote {
+                let device = format!("/v1/devices/{}", grant["device_id"].as_str().unwrap());
+                check(
+                    &mut p,
+                    &c.request("/v1/devices/otro", "baja", "", token),
+                    403,
+                );
+                let ack = check(&mut p, &c.request(&device, "baja", "", token), 200);
+                let retry = check(&mut p, &c.request(&device, "baja", "", token), 200);
+                assert_eq!(retry["revoked_at"], ack["revoked_at"]);
+                check(&mut p, &c.request(&device, "otra", "", token), 401);
+            } else {
+                p.revoke();
+            }
+            assert_eq!(p.finish(&read, Ok(vec!["privado".into()])).status(), 401);
+            check(&mut p, &get(), 401);
+            check(&mut p, &c.request(&path, "confirmar", &body, ""), 401);
+        }
+    }
+
+    #[test]
+    fn rolling_minute_limits_include_failures() {
+        for (method, path, max) in [
+            ("POST", CREATE, 5),
+            ("GET", "/v1/snapshot", 60),
+            ("DELETE", "/v1/devices/otro", 10),
+        ] {
+            let mut p = Protocol::new();
+            let input = Request::builder()
+                .method(method)
+                .uri(path)
+                .body(vec![])
+                .unwrap();
+            for attempt in 0..=max {
+                let Decision::Reply(output) = p.handle(&input) else {
+                    panic!()
+                };
+                if attempt == max {
+                    assert_eq!(output.status(), 429);
+                    assert!(output.headers().contains_key("retry-after"));
+                    assert_eq!(output.headers()["cache-control"], "no-store");
+                } else {
+                    assert_eq!(output.status(), 400);
+                }
+            }
+        }
+        let start = Instant::now();
+        let mut window = Window::default();
+        assert_eq!(window.admit(1, start), Ok(()));
+        assert_eq!(window.admit(1, start + Duration::from_secs(59)), Err(1));
+        assert_eq!(window.admit(1, start + MINUTE), Ok(()));
+    }
+}

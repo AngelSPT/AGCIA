@@ -913,3 +913,38 @@ El motor amplía el contrato con acciones tipadas para iniciar un AVD por nombre
 ### 20.4 Verificación
 
 Probar el motor con herramientas simuladas, rutas con espacios y metacaracteres, scripts testigo intactos, permisos, errores parciales, plazos y salida excesiva. Cubrir en UI cambios de sesión, respuestas tardías, desconexión, cancelación, doble inicio y dos series con distinto estado de arranque. Comprobar ausencia de actividad Android al iniciar, abrir carpeta y quedar en reposo. En Windows y WSL registrar las mediciones de §9 del PRD (S357) o documentar qué falta para hacerlas en hardware real.
+
+## 21. Historia 191 · AGCIA Remote en Desktop (PRD §10)
+
+### 21.1 Servicio y alcance (S358, S359, NFR-12)
+
+El binario independiente `agm-remote` se inicia manualmente en WSL con una raíz de proyecto explícita. No depende de GPUI ni se arranca desde Desktop. HTTP con Hyper/Tokio o Axum solo en `127.0.0.1`, sin CORS, redirecciones ni publicación externa. Limitar conexiones simultáneas, cabeceras, cuerpo JSON, tiempos de lectura y ejecución. El contrato 1.0.0 de Mobile rige rutas, esquemas, errores, fechas UTC RFC 3339 y capacidades. Por minuto admitir hasta 5 intentos de alta, 60 lecturas y 10 escrituras. En exceso devolver 429 con `Retry-After`. Usar `Cache-Control: no-store` y errores sin datos privados. Nunca registrar cuerpos, credenciales ni rutas.
+
+### 21.2 Perfil propuesto para Mobile (FR-129, FR-131)
+
+`B` codifica en base64url sin relleno y `H(x) = B(SHA256(x))`. La clave pública `device_public_key` es B del punto SEC1 P-256 sin comprimir (65 bytes). Android firma con `SHA256withECDSA` en Keystore y Desktop verifica con `ring`. Cada firma se transporta como B de su codificación DER.
+
+Todas las solicitudes llevan `X-Request-Id`, `X-AGCIA-Nonce` (B de 16 bytes aleatorios nuevos) y `X-AGCIA-Signature`. Firmar las ocho líneas siguientes en UTF-8, unidas por LF sin LF final. Usar los valores literales de cabecera, línea vacía para la clave de idempotencia en GET y cero bytes para el cuerpo ausente. Rechazar parámetros de consulta y cabeceras de autenticación duplicadas.
+
+```text
+AGCIA-1
+<método en mayúsculas>
+<ruta exacta con /v1/>
+<X-Request-Id>
+<Idempotency-Key>
+<X-AGCIA-Nonce>
+<H(bytes exactos del cuerpo)>
+<H(credencial textual)>
+```
+
+1. El PC muestra el ID opaco del proyecto y un secreto aleatorio de un uso, válido hasta 60 s. En `POST /v1/pairings` la credencial es el valor de `X-AGCIA-Pairing-Secret`. Verificar la firma con la clave enviada, el proyecto único y solo `["read"]`. Consumir el secreto atómicamente. Responder 201 con desafío aleatorio de un uso (≤60 s), ID de alta y huella de la instancia local. La huella no sustituye la futura verificación HTTPS.
+2. El operador coteja en la CLI la huella H de la clave binaria, proyecto y permiso, y aprueba esa alta concreta. En `POST /v1/pairings/{pairing_id}/confirm` la credencial es vacía. Exigir la misma clave, `["read"]` y `proof` con firma de los bytes UTF-8 de `challenge`. Solo tras aprobación y verificación consumir el desafío y emitir un token aleatorio de hasta 300 s sin renovación.
+3. Para GET y DELETE exigir `Authorization: Bearer <token>`. La credencial firmada es el token sin prefijo. Verificar con la clave vinculada. Revocar por CLI o `DELETE /v1/devices/{device_id}` del propio dispositivo. Invalidar de inmediato acceso y respuestas con credenciales. Una sola alta por proceso, todo en memoria.
+
+Serializar cambios de estado. Rechazar nonces repetidos durante la vigencia de la clave. Para reintentar una escritura, firmar con nonce nuevo y conservar `Idempotency-Key`, ruta y cuerpo. Tras autenticar, devolver el resultado previo con el `request_id` actual, sin extender plazos ni repetir efectos. Si cambia la operación o el cuerpo devolver 409 `idempotency_conflict`. Tras revocar, solo cabe repetir el acuse de esa misma baja.
+
+### 21.3 Lectura y seguimiento (FR-130, S360)
+
+`GET /v1/capabilities` declara únicamente las cinco operaciones implementadas. Para `GET /v1/snapshot` ejecutar una sola consulta acotada `tmux -L agm list-sessions -F` sin shell. Comparar exactamente `@agm_cwd` con la raíz según `agm_core::wsl::encode_cwd`, incluido `hex:`. Omitir sesiones sin marca. Usar IDs opacos estables durante la ejecución para las mismas sesiones, nombre de proyecto neutro, proveedor `other` y estado `unknown` cuando falte evidencia. Nunca leer paneles, comandos ni historial. Un listado válido sin coincidencias produce una lista vacía. Ante fallo o truncamiento devolver 503. Revalidar el acceso antes de entregar datos.
+
+Un temporizador local independiente de `systemd --user` revisa cada cinco minutos solo archivos pertinentes de contrato y cliente de Mobile. Comparar huellas de contenido, deduplicar avisos y excluir el seguimiento recíproco. Nunca ejecutar archivos del repositorio Android. Probar con árboles sintéticos y validar el servicio por loopback contra los esquemas, con repetición, expiración, aislamiento entre raíces y revocación durante una lectura. Quedan pendientes HTTPS privado, revisión de seguridad e integración real.

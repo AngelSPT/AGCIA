@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/agm-git", "crates/agm-core", "crates/agm-ui", "crates/agm-proto", "crates/agm-helper", "crates/agm-tree", "crates/agm-app", "crates/agm-theme", "crates/agm-fsops", "crates/agm-md", "crates/agm-mobile"]
+members = ["crates/agm-git", "crates/agm-core", "crates/agm-ui", "crates/agm-proto", "crates/agm-helper", "crates/agm-tree", "crates/agm-app", "crates/agm-theme", "crates/agm-fsops", "crates/agm-md", "crates/agm-mobile", "crates/agm-remote"]
 
 # S248: conjunto minimo de lints, heredado por cada crate con `[lints] workspace = true`.
 [workspace.lints.rust]
