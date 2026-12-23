@@ -53,6 +53,7 @@ impl WorkspaceView {
     /// El driver del Panel solo sondea mientras el Panel es visible (y no está tapado por la vista de uso).
     /// Al pasar de oculto a visible, lanza una consulta puntual (`self.cfg.fg` -> `apply_fg`, sin temporizadores).
     pub(super) fn sync_panel_visible(&mut self, cx: &mut Context<Self>) {
+        self.check_android_project();
         let visible = self.panel_active && !self.overlay_view();
         if let Some(d) = &self.panel_driver {
             d.set_panel_visible(visible);

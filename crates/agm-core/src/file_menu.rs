@@ -412,6 +412,8 @@ pub enum Cmd {
     ViewChanges,
     /// Story 179: revisión del proyecto, incluso sin archivo abierto.
     GitReview,
+    /// Story 189: sin carpeta explica cómo abrir el proyecto Android.
+    Android,
     /// Story 180: recorre permisos, errores y preguntas desde cualquier pestaña.
     NextAttention,
     /// Story 144 (FR-99): muestra u oculta la vista previa de Markdown del archivo abierto.
@@ -444,6 +446,7 @@ impl Cmd {
             Cmd::Prompt(_) | Cmd::SaveLayout => c.has_project && c.panes >= 1,
             Cmd::ClearRecents => c.has_recents,
             Cmd::Settings
+            | Cmd::Android
             | Cmd::NextAttention
             | Cmd::Theme(_)
             | Cmd::ToggleDnd
@@ -607,6 +610,7 @@ pub fn commands(ctx: &CmdCtx) -> Vec<CmdItem> {
     v.push(item(Cmd::SaveLayout, SAVE_LAYOUT, String::new()));
     v.push(item(Cmd::ViewChanges, VIEW_CHANGES, String::new()));
     v.push(item(Cmd::GitReview, GIT_REVIEW, String::new()));
+    v.push(item(Cmd::Android, "Android", String::new()));
     v.push(item(Cmd::NextAttention, NEXT_ATTENTION, String::new()));
     v.push(item(
         Cmd::MdPreview,
@@ -1044,6 +1048,16 @@ mod tests {
     }
 
     #[test]
+    fn android_disponible_con_y_sin_proyecto() {
+        for ctx in [CmdCtx::default(), full()] {
+            let items = commands(&ctx);
+            let android = &items[filter(&items, "android")[0]];
+            assert_eq!(android.cmd, Cmd::Android);
+            assert!(android.enabled);
+        }
+    }
+
+    #[test]
     fn revisar_cambios_git_solo_requiere_proyecto() {
         let ctx = CmdCtx {
             has_project: true,
@@ -1094,6 +1108,7 @@ mod tests {
             let always = matches!(
                 it.cmd,
                 Cmd::Settings
+                    | Cmd::Android
                     | Cmd::NextAttention
                     | Cmd::ToggleDnd
                     | Cmd::DiagOpenLog

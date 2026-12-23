@@ -24,6 +24,7 @@ impl WorkspaceView {
             }
         }
         self.focus_pending = true;
+        self.check_android_project();
         cx.notify();
     }
 

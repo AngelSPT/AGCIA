@@ -873,3 +873,43 @@ AGCIA reconoce en la salida visible de la terminal el diálogo estructurado de p
 El Panel aplica la evidencia de fin como `Done` únicamente a la fila reconciliada `fg:codex:<sesión_tmux>` que corresponde a la terminal de origen. Refrescar el Panel conserva esa evidencia mientras la sesión siga validada. Las filas alimentadas por hooks conservan su propio estado y la espera de permiso prevalece sobre la evidencia de fin. La observación se descarta al cerrar o sustituir la terminal o perder la validación del proceso en primer plano. La señal es de presentación y solo comunica el estado por sesión, sin copiar texto de la terminal ni modificar el ciclo de la cola.
 
 La interfaz comunica al Panel qué pestaña contiene cada terminal tmux. Cuando el proceso carece de un directorio explícito, la fila de Codex usa esa asociación incluso si el proyecto tiene un nombre personalizado o comparte carpeta con otra pestaña. El selector de destinos y la cola consultan `SessionView::queue_state()` para que un resumen visual por sí solo nunca habilite un envío.
+
+## 20. Android bajo demanda en AGCIA Desktop
+
+### 20.1 Historia 189 · Panel y contrato del motor (FR-125, FR-126)
+
+`agm-ui` añade `Cmd::Android` a la paleta de comandos de proyecto siguiendo `Cmd::GitReview` en `file_menu` y `tabs/menus`. En `WorkspaceView`, un panel desplazable con «Actualizar», cierre y Esc muestra carpeta, entorno, comprobaciones, perfiles AVD y dispositivos ADB en secciones separadas. Usar tokens del tema y conservar la navegación y la escritura en terminales durante la consulta. Reservar `ModalGuard` para la confirmación de la historia 190. Al cerrar, liberar el foco y descartar cualquier confirmación pendiente.
+
+Resolver la raíz con `(tc.root_for)(tab)`, que aplica `Root::for_tab` incluso si la ruta Windows también tiene representación en WSL. Sin carpeta se explica cómo abrir una. Identificar cada petición por `tab.session`, raíz completa y generación nueva, también al reabrir. Al actualizar, invalidar los destinos previos. Antes de publicar, comprobar que siguen vigentes los tres valores y el proyecto visible. Cerrar o cambiar de proyecto invalida la consulta. El patrón de `tabs/git_review.rs` con `Arc::ptr_eq` permite distinguir dos consultas de la misma carpeta.
+
+El nuevo crate Rust `agm-mobile` depende de `agm-core` y `agm-git`, sin GPUI. La UI invoca esta API síncrona en segundo plano. Los tipos tienen campos públicos y derivan `Clone, Debug, PartialEq, Eq`.
+
+```rust
+pub fn diagnose(root: &agm_core::tree::Root) -> Report;
+pub struct Report {
+    pub checks: Vec<Check>,
+    pub avds: Result<Vec<String>, String>,
+    pub devices: Result<Vec<Device>, String>,
+}
+pub struct Check { pub label: String, pub ok: bool, pub detail: String }
+pub struct Device { pub serial: String, pub state: String }
+```
+
+Cada detalle indica la evidencia o dónde se buscó y cómo corregir el fallo. Separar los resultados de `emulator -list-avds`, `emulator -accel-check` y `adb devices` de Windows. Conservar las series y estados, incluidos `offline` y `unauthorized`. Una lista vacía válida es `Ok(vec![])`. Un error, truncamiento o respuesta ilegible se muestra como tal. Ningún destino se elige por defecto.
+
+### 20.2 Entornos y ejecución (S355, NFR-11)
+
+Inspeccionar únicamente nombres conocidos en la raíz, como `settings.gradle[.kts]`, `build.gradle[.kts]` y el wrapper correspondiente. Comprobar JDK y SDK en el entorno de compilación. Consultar las variables del entorno y ubicaciones conocidas sin ejecutar Gradle, cargar perfiles de shell ni resolver programas desde el proyecto. Para WSL usar la distribución de `Root::Wsl`, argumentos separados de `agm_core::wsl` y, si se necesita, un programa fijo con rutas como argumentos posicionales. Para Windows usar rutas de herramientas externas verificadas y `agm_git::proc::command` (§9.4). Nunca interpolar rutas, series o nombres de AVD en texto ejecutable.
+
+Solo abrir o actualizar inicia el diagnóstico. Agrupar pulsaciones repetidas y limitar la concurrencia. Acotar tiempo y bytes por consulta, drenar ambas salidas sin bloquear la interfaz, recoger el proceso propio al vencer el plazo y conservar los resultados independientes. Ningún sondeo en reposo ni cambios de configuración. ADB puede iniciar su servidor habitual.
+
+### 20.3 Historia 190 · Acciones confirmadas (FR-127, FR-128, S356)
+
+El motor amplía el contrato con acciones tipadas para iniciar un AVD por nombre y ejecutar una de dos tareas Gradle. La UI conserva el plan mostrado y revalida sesión, raíz y generación al confirmar. Cancelar, cambiar de pestaña o perder el destino anula el plan. El motor vuelve a comprobar los requisitos antes del lanzamiento.
+
+- **Emulador.** Confirmar un perfil de la lista y comprobar aceleración. Mantener una reserva por arranque en el ámbito de la aplicación, independiente del panel. Verificar los AVD activos antes de lanzar `emulator -avd <nombre>` en ventana externa, con gráficos automáticos y Quick Boot por defecto. Distinguir inicio solicitado, espera y arranque verificado. Durante una espera acotada, asociar el nombre mediante `adb -s <serie> emu avd name` y comprobar en esa misma serie estado `device` y `shell getprop sys.boot_completed` igual a `1`. Un fallo o vencimiento permite volver a comprobar y reintentar sin duplicar el proceso. Cerrar el panel conserva el emulador.
+- **Gradle.** Mostrar raíz, entorno, comando exacto y advertencia de ejecución de código. Usar `./gradlew` en la distro o `.\gradlew.bat` en Windows con directorio de trabajo explícito y tarea fija `assembleDebug` o `testDebugUnitTest`. En Windows, si se usa `cmd.exe`, desactivar AutoRun y mantener fija la orden. Ejecutar en un proceso independiente con salida visible por proyecto, conservar el final acotado de ambas salidas y el resultado al volver al panel. Sin inyección de teclas ni dependencia de ADB.
+
+### 20.4 Verificación
+
+Probar el motor con herramientas simuladas, rutas con espacios y metacaracteres, scripts testigo intactos, permisos, errores parciales, plazos y salida excesiva. Cubrir en UI cambios de sesión, respuestas tardías, desconexión, cancelación, doble inicio y dos series con distinto estado de arranque. Comprobar ausencia de actividad Android al iniciar, abrir carpeta y quedar en reposo. En Windows y WSL registrar las mediciones de §9 del PRD (S357) o documentar qué falta para hacerlas en hardware real.

@@ -172,6 +172,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "agm-mobile"
+version = "0.1.0"
+dependencies = [
+ "agm-core",
+ "agm-git",
+ "libc",
+ "tempfile",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "agm-proto"
 version = "0.1.0"
 dependencies = [
@@ -202,6 +213,7 @@ version = "0.1.0"
 dependencies = [
  "agm-core",
  "agm-md",
+ "agm-mobile",
  "agm-proto",
  "agm-theme",
  "alacritty_terminal",

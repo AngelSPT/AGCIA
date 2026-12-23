@@ -321,6 +321,24 @@ Los archivos **png, jpg/jpeg, gif, webp, bmp, ico y svg** se abren en el visor c
 - **Errores**: un archivo dañado, incompleto o que no es realmente una imagen muestra «No se puede mostrar esta imagen: …» con el motivo y el botón **Abrir como texto**.
 - **Cambios desde fuera**: si otro programa sobrescribe la imagen, se recarga sola (sin banda) y conserva el zoom; si la borra, aparece la banda «Borrado en disco».
 
+## Desarrollo Android
+
+Abre la carpeta que contiene `settings.gradle` o `settings.gradle.kts`. Pulsa `Ctrl+Shift+P`, busca **Android** y pulsa `Enter`. Comprueba primero la ruta y el entorno que aparecen en el panel. Si tu repositorio tiene una subcarpeta `android` con su propio proyecto Gradle, abre esa subcarpeta como proyecto.
+
+### Comprobar el entorno
+
+- **Proyecto en Windows.** Usa el SDK y el JDK de Windows y comprueba que exista `gradlew.bat` en la raíz.
+- **Proyecto en WSL.** Instala el SDK y el JDK de Linux dentro de la distribución del proyecto. Comprueba que `./gradlew` tenga permiso de ejecución. ADB y el emulador se gestionan desde Windows en ambos casos.
+- **Herramientas de Windows.** En el SDK Manager de Android Studio puedes instalar Android SDK Platform-Tools y Android Emulator. En Device Manager puedes crear un dispositivo virtual (AVD). Si falla la aceleración, revisa la virtualización y Windows Hypervisor Platform.
+
+Una comprobación correcta indica que AGCIA encontró el componente. La compatibilidad de versiones y las dependencias de cada proyecto se comprueban al compilar. El diagnóstico no ejecuta el wrapper ni instala componentes. La consulta de dispositivos puede iniciar el servidor local de ADB.
+
+### Perfiles y dispositivos
+
+Un perfil AVD guardado puede aparecer aunque el emulador esté apagado. En la lista de ADB identifica cada dispositivo por su número de serie. `device` indica conexión con ADB, aunque Android todavía podría estar arrancando. Ante `unauthorized`, desbloquea el teléfono y revisa la autorización de depuración del PC. Ante `offline`, comprueba la conexión y vuelve a consultar.
+
+Pulsa **Actualizar** después de conectar un teléfono, crear un perfil o corregir el entorno. Pulsa **Esc** para cerrar. AGCIA consulta Android al abrir el panel y al actualizarlo. No mantiene un sondeo periódico en segundo plano.
+
 ## Panel de sesiones y permisos
 
 La pestaña fija **Panel** (la primera) muestra una tarjeta por cada proyecto abierto con el estado de sus sesiones de agentes: trabajando, esperando un permiso, esperando respuesta, terminado (esperando entrada) o con error. Se alimenta de los *hooks* oficiales de los agentes soportados (instalados por el ayudante de AGCIA en WSL), sin sondeo oculto y sin leer la pantalla de la terminal.

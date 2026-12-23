@@ -454,3 +454,34 @@ Nota (cierre MVP): la referencia de NFR-4 es Private WS (el Working Set suma ~71
 | R20 | Barra de terminal (FR-54): el historial vive en tmux; sincronizar pulgar y modo copia puede dejar la entrada bloqueada (story 52) o costar consultas por fotograma | Barra solo como acceso al modo copia ya existente; reutiliza FR-37; coalescer consultas; test de «sin camino de bloqueo» ampliado |
 | R21 | Barras en GPUI: captura de clics frente a divisores, arrastre de archivos y selección; geometría con ajuste de línea (altura virtual) | Zona de prioridad definida (S149); tests de geometría puros; checklist manual en Windows |
 | R22 | Decodificar imágenes grandes o SVG hostil: RAM (NFR-4), bloqueo de UI, DoS | Hilo aparte, límites (S146), sin scripts/recursos externos en SVG, liberar textura al cerrar, medición en la story de cierre |
+
+## 9. Desarrollo Android en AGCIA Desktop
+
+Quien trabaja en un proyecto Android puede comprobar su entorno, iniciar un dispositivo virtual y compilar o ejecutar pruebas sin salir de AGCIA. La edición, las terminales y los agentes siguen disponibles durante esas operaciones. La [investigación local, §2](investigacion/acceso-remoto-y-android.md) confirmó que WHPX está disponible en el equipo. Quedan por medir el arranque del emulador y la compilación.
+
+### Historia 189 — Diagnosticar el proyecto y consultar dispositivos
+
+- **FR-125. Panel Android bajo demanda.** Al abrirlo o pulsar «Actualizar», mostrar la carpeta activa, el entorno de compilación, los archivos Gradle detectados, el wrapper y la disponibilidad de JDK y SDK. Comprobar por separado ADB, Android Emulator y aceleración en Windows. Indicar qué falta, dónde se buscó y cómo corregirlo. Un fallo parcial conserva los demás resultados. La consulta no ejecuta código del repositorio, instala componentes ni cambia la configuración.
+- **FR-126. Dispositivos.** Distinguir los perfiles virtuales configurados (AVD) por nombre de los dispositivos conectados por ADB por número de serie. Mostrar teléfonos y emuladores con su estado, incluidos los desconectados y sin autorización. Diferenciar una lista vacía de una consulta fallida. Con dos destinos, identificar cada uno sin elegir automáticamente el primero. Actualizar tras una desconexión debe retirar el destino obsoleto.
+
+### Historia 190 — Iniciar el emulador, compilar y probar
+
+- **FR-127. Iniciar un AVD.** El usuario elige un perfil y confirma su nombre antes del arranque en una ventana externa de Windows. Si falta aceleración, indicar el motivo y cómo revisarla. Impedir arranques duplicados. Distinguir la solicitud de inicio del estado del dispositivo en ADB. Reservar «Android listo» para un arranque verificado en el destino correcto. Ante un fallo, mostrar el error y permitir reintentar. Cerrar el panel conserva el emulador y los demás dispositivos.
+- **FR-128. Acciones Gradle.** Ofrecer «Compilar debug» (`assembleDebug`) y «Pruebas unitarias» (`testDebugUnitTest`) por separado, incluso sin dispositivo. Antes de ejecutar, mostrar carpeta, entorno y comando exacto, y advertir que el wrapper y los scripts del proyecto ejecutan código. Cancelar o cambiar de proyecto antes de confirmar evita la ejecución. Al confirmar, abrir una salida visible en el proyecto correcto, sin interrumpir agentes ni escribir en sesiones ocupadas. Conservar los errores de Gradle para su revisión.
+
+### Criterios de rendimiento y verificación
+
+- **NFR-11.** Al iniciar AGCIA, abrir carpetas o permanecer en reposo, cero exploraciones, procesos o sondeos periódicos adicionales de Android. Una consulta explícita puede activar el servidor de ADB del usuario. Las consultas tienen espera limitada, descartan resultados obsoletos y permiten seguir escribiendo y cambiando de pestaña.
+- Probar en Windows y WSL con rutas que incluyan espacios, herramientas ausentes, varios destinos y fallos de ejecución. Comparar diez recompilaciones tras cambios equivalentes con y sin AGCIA, manteniendo proyecto, entorno, JDK, variante y cachés. Medir desde la ejecución confirmada hasta el fin de Gradle. Registrar mediana, peor caso y respuesta al escribir. Medir aparte tres arranques en frío y el consumo de CPU, GPU y memoria. Identificar las mediciones pendientes cuando falte un entorno real.
+
+### Supuestos
+
+- **S355.** Android nativo con Gradle en la raíz del proyecto. Windows usa su SDK, JDK y `gradlew.bat`. WSL usa los de su distribución y `./gradlew`. ADB y el emulador se gestionan en Windows en ambos casos.
+- **S356.** Un AVD existente por vez, aceleración de hardware, gráficos automáticos y Quick Boot cuando esté disponible. Las acciones Gradle iniciales son independientes del dispositivo.
+- **S357.** Objetivo inicial de sobrecoste mediano de compilación incremental ≤ 5 % frente al mismo comando directo. Es un objetivo pendiente de medición.
+
+### Entregas posteriores
+
+1. Seleccionar módulo y variante, transferir la APK desde WSL si corresponde, instalarla por serie y lanzar o detener la aplicación.
+2. Detener a petición solo emuladores iniciados por AGCIA, filtrar Logcat por dispositivo y aplicación con historial limitado, y añadir pruebas instrumentadas.
+3. Incorporar tareas de Flutter y React Native y evaluar la vista integrada del dispositivo según consumo y latencia. AGCIA Remote se desarrolla en un proyecto independiente.

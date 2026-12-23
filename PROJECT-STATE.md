@@ -1,7 +1,7 @@
 # Estado del proyecto — gestor-multiproyecto
 
-**Feature activa:** Editor de código y temas inspirados en álbumes (187)
-**Fase:** completado
+**Feature activa:** v1.10 — Desarrollo Android en AGCIA Desktop (189–190)
+**Fase:** stories
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
 <!-- Este archivo es la memoria del proyecto entre sesiones de Claude Code.  -->
@@ -201,10 +201,15 @@
 | 186 | [fin-turno-codex](docs/stories/186-fin-turno-codex.md) | completada | FR-108. Fin y reanudación de turnos de Codex sin `notify`. [QA aprobada](docs/qa/186.md). Commit `8114582`. [Uso y límites de la detección](README.md#conectar-agentes). |
 | 187 | [Editor y temas musicales](docs/manual-usuario.md#autocompletar-código) | completada | Desarrollo directo. Detección de sintaxis, autocompletado local y cuatro temas. [QA aprobada y capturas](docs/qa/187.md). |
 | 188 | [Paleta de Man's Best Friend](docs/qa/188.md) | completada | Colores tomados de la portada facilitada. QA aprobada y comprobación visual en Windows. Se conservan los otros ocho temas. |
+| 189 | [Diagnóstico Android y dispositivos](docs/stories/189-android-diagnostico.md) | completada | FR-125, FR-126 y NFR-11. [QA aprobada](docs/qa/189.md) en Windows y WSL. |
+| 190 | [Iniciar un AVD, compilar y probar](docs/stories/190-android-acciones.md) | pendiente | FR-127, FR-128 y NFR-11. Depende de la 189. |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
 ## Supuestos tomados por las personas
+- S355 (PM, [PRD §9](docs/prd.md)). Primera entrega para proyectos Android nativos con Gradle en la raíz. El SDK de compilación, JDK y wrapper corresponden al entorno del proyecto, Windows o su distribución WSL. ADB y el emulador externo usan Windows.
+- S356 (PM, [PRD §9](docs/prd.md)). Un AVD existente por vez, aceleración de hardware y gráficos automáticos. Compilación de depuración y pruebas unitarias independientes del dispositivo. La instalación de la APK, el lanzamiento de la app, la parada de emuladores propios y Logcat quedan para después. AGCIA Remote es otro proyecto.
+- S357 (PM, [PRD §9](docs/prd.md)). Sin actividad Android en reposo. Se propone un sobrecoste mediano máximo del 5 % frente a la compilación incremental directa en el mismo entorno, pendiente de medición.
 - S353 (PM, [PRD FR-108 y §7](docs/prd.md)). En terminal AGCIA se reconoce una solicitud real de aprobación de comando de Codex CLI incluso sin `notify`, se muestra «Esperando permiso», se avisa según preferencias existentes, se permite saltar al terminal y se quita la espera al responder; la decisión permanece en Codex y AGCIA no automatiza la aprobación.
 - S354 (PM, [PRD FR-108 y §7](docs/prd.md)). Codex CLI puede permanecer abierto después de terminar un turno. El resumen de fin identifica la sesión terminada. El proyecto sigue trabajando si hay otra sesión activa.
 - S341–S348 (PM, [PRD §2l y §7](docs/prd.md)). Se interpretan los puntos 1 y 3 del resumen como correcciones y funciones nuevas. Se excluye el punto 2 de rendimiento. Los envíos de destino ambiguo se bloquean y las entregas inciertas requieren revisión. Diagnóstico local, recuperación por identificador y revisión de cambios de solo lectura. Sin versión ni instalación comprometidas.
@@ -330,6 +335,12 @@ olders.json`; tope de recientes 10.
 - Notas de consumo de cuota: —
 
 ## Última sesión
+
+- Fecha: 2026-12-22
+- Resumen — Se preparó el [encargo de AGCIA Remote](prompt.md) en el commit local `297486a`. Se completó el diagnóstico Android de Desktop bajo demanda, con perfiles AVD, dispositivos ADB y entornos separados de Windows y WSL. [QA 189](docs/qa/189.md) aprobó la historia. El equipo dispone de WHPX y un AVD. Faltan el JDK y el SDK de Linux en el entorno consultado.
+- Siguiente paso — Implementar la [historia 190](docs/stories/190-android-acciones.md) tras el commit local de la 189.
+
+### Cierre de la historia 188
 
 - Fecha: 2026-12-22
 - Se ajustó únicamente [Man's Best Friend](docs/qa/188.md) con muestras de la portada. El editor y la terminal usan marfil. La barra inferior combina marrón oscuro y cobre. Se conservan la configuración del usuario y los demás temas.

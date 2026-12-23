@@ -12,6 +12,7 @@
 //! nueva es un shell, también `Ctrl+Shift+H`/`J`, sus alias (story 106), y el «+» de la story 41) · `Ctrl+Shift+X` cerrar el panel
 //! (mata su sesión tmux) · `Ctrl+Shift+L` «Abrir Claude aquí» (story 40: panel `claude` nuevo, repartido como el «+»; las pestañas nuevas
 //! abren un shell, sin `claude`) · `Alt+Shift+flechas` mover el foco · arrastrar un separador redimensiona.
+mod android;
 mod attention;
 mod cli_open;
 mod close_recover;
@@ -192,6 +193,7 @@ pub struct WorkspaceView {
     /// Story 154 (FR-105): selector «Historial de sesiones» del proyecto activo (Ctrl+Shift+A); un solo modal a la vez.
     history: Option<history_glue::HistorySlot>,
     git_review: Option<git_review::Review>,
+    android: android::Android,
     /// Story 156: diálogo de valor/confirmación de la inserción de una plantilla de prompt.
     ask: Option<prompts::AskSlot>,
     /// Story 165 (FR-107): colas de prompts por sesión, casillas del Panel y modales de envío/cola.
@@ -567,6 +569,7 @@ impl WorkspaceView {
             palette: None,
             history: None,
             git_review: None,
+            android: android::Android::default(),
             ask: None,
             queues,
             panel_checked: HashSet::new(),

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/agm-git", "crates/agm-core", "crates/agm-ui", "crates/agm-proto", "crates/agm-helper", "crates/agm-tree", "crates/agm-app", "crates/agm-theme", "crates/agm-fsops", "crates/agm-md"]
+members = ["crates/agm-git", "crates/agm-core", "crates/agm-ui", "crates/agm-proto", "crates/agm-helper", "crates/agm-tree", "crates/agm-app", "crates/agm-theme", "crates/agm-fsops", "crates/agm-md", "crates/agm-mobile"]
 
 # S248: conjunto minimo de lints, heredado por cada crate con `[lints] workspace = true`.
 [workspace.lints.rust]
@@ -35,6 +35,7 @@ agm-git = { path = "crates/agm-git" }
 agm-theme = { path = "crates/agm-theme" }
 agm-fsops = { path = "crates/agm-fsops" }
 agm-md = { path = "crates/agm-md" }
+agm-mobile = { path = "crates/agm-mobile" }
 
 # Story 92 (FR-74a, S206): LTO fina + una unidad de codegen para un .exe mas ajustado; `debug = 1` + `packed` deja el
 # PDB junto al .exe (diagnostico). SIN `panic = "abort"`: hay `catch_unwind` en treeops, imgview, input_gate y

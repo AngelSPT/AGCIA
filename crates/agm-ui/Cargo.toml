@@ -15,6 +15,7 @@ workspace = true
 
 [dependencies]
 agm-core.workspace = true
+agm-mobile.workspace = true
 agm-theme.workspace = true
 agm-proto.workspace = true
 agm-md.workspace = true

@@ -537,6 +537,7 @@ impl WorkspaceView {
             }
             Cmd::ToggleDnd => self.toggle_dnd(cx),
             Cmd::GitReview => self.open_git_review(None, cx),
+            Cmd::Android => self.open_android(cx),
             Cmd::NextAttention => self.next_attention(cx),
             Cmd::ViewChanges => {
                 let act = self.ws.active;

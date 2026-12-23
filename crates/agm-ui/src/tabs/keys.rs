@@ -172,6 +172,12 @@ impl WorkspaceView {
         }
         let ks = &ev.keystroke;
         let m = &ks.modifiers;
+        // Android no toma el foco. Solo Esc sin modificadores cierra el panel,
+        // una vez que los menús y diálogos han tenido prioridad.
+        if ks.key == "escape" && !m.modified() && self.close_android(cx) {
+            cx.stop_propagation();
+            return;
+        }
         // Story 105 (FR-84, AC4): zoom de fuente con Ctrl++ / Ctrl+= / Ctrl+- / Ctrl+0, desde cualquier foco. Se consume ANTES de
         // que la tecla llegue al terminal (`encode_key` mandaría Ctrl+0/Ctrl+- como bytes de control al programa) y antes de los
         // filtros de vista (Uso, manual, Panel): el zoom no actúa sobre un proyecto concreto. Ctrl+Alt es AltGr (texto): no cuenta.
