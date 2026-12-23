@@ -17,6 +17,7 @@ pub const RECOVER_TERMINAL: &str = "Recuperar terminal";
 pub const USAGE: &str = "Uso de IA y trabajo";
 /// Story 104 (FR-83): abre la vista «Ajustes» (tema y `config.toml`); menú «Archivo» y paleta de comandos.
 pub const SETTINGS: &str = "Ajustes";
+pub const AGCIA_REMOTE: &str = "AGCIA Remote";
 /// Story 67 (FR-49): menú «Ayuda» (una sola fila por ahora, S131), rótulos de la barra y comando de ajuste de línea.
 pub const FILE_LABEL: &str = "Archivo";
 pub const HELP_LABEL: &str = "Ayuda";
@@ -39,6 +40,7 @@ pub enum Row {
     Usage,
     /// «Ajustes» (story 104): siempre visible, haya o no proyecto.
     Settings,
+    Remote,
     Header(&'static str),
     /// Texto de sección vacía (no seleccionable).
     Empty(&'static str),
@@ -78,6 +80,7 @@ pub fn rows(book: &FolderBook, claude_here: bool, lists: bool) -> Vec<Row> {
     }
     v.push(Row::Usage);
     v.push(Row::Settings);
+    v.push(Row::Remote);
     if !lists {
         return v;
     }
@@ -414,6 +417,8 @@ pub enum Cmd {
     GitReview,
     /// Story 189: sin carpeta explica cómo abrir el proyecto Android.
     Android,
+    /// Story 196: muestra los requisitos del acceso remoto desde Android.
+    Remote,
     /// Story 180: recorre permisos, errores y preguntas desde cualquier pestaña.
     NextAttention,
     /// Story 144 (FR-99): muestra u oculta la vista previa de Markdown del archivo abierto.
@@ -447,6 +452,7 @@ impl Cmd {
             Cmd::ClearRecents => c.has_recents,
             Cmd::Settings
             | Cmd::Android
+            | Cmd::Remote
             | Cmd::NextAttention
             | Cmd::Theme(_)
             | Cmd::ToggleDnd
@@ -611,6 +617,7 @@ pub fn commands(ctx: &CmdCtx) -> Vec<CmdItem> {
     v.push(item(Cmd::ViewChanges, VIEW_CHANGES, String::new()));
     v.push(item(Cmd::GitReview, GIT_REVIEW, String::new()));
     v.push(item(Cmd::Android, "Android", String::new()));
+    v.push(item(Cmd::Remote, AGCIA_REMOTE, String::new()));
     v.push(item(Cmd::NextAttention, NEXT_ATTENTION, String::new()));
     v.push(item(
         Cmd::MdPreview,
@@ -814,27 +821,28 @@ mod tests {
         assert_eq!(r[5], Row::Recover);
         assert_eq!(r[6], Row::Usage);
         assert_eq!(r[7], Row::Settings);
-        assert_eq!(r[8], Row::Header(FAVORITES));
-        assert_eq!(r[9], Row::Favorite("/home/u/a".into()));
-        assert_eq!(r[10], Row::Favorite("/home/u/fija".into()));
-        assert_eq!(r[11], Row::Header(RECENTS));
+        assert_eq!(r[8], Row::Remote);
+        assert_eq!(r[9], Row::Header(FAVORITES));
+        assert_eq!(r[10], Row::Favorite("/home/u/a".into()));
+        assert_eq!(r[11], Row::Favorite("/home/u/fija".into()));
+        assert_eq!(r[12], Row::Header(RECENTS));
         // MRU: b primero; a es favorita
         assert_eq!(
-            r[12],
+            r[13],
             Row::Recent {
                 path: "/home/u/b".into(),
                 fav: false
             }
         );
         assert_eq!(
-            r[13],
+            r[14],
             Row::Recent {
                 path: "/home/u/a".into(),
                 fav: true
             }
         );
-        assert_eq!(r[14], Row::ClearRecents);
-        assert_eq!(r.len(), 15);
+        assert_eq!(r[15], Row::ClearRecents);
+        assert_eq!(r.len(), 16);
         // sin proyecto activo no hay «Abrir <agente> aquí»
         assert!(!rows(&book(), false, true).contains(&Row::ClaudeHere));
         assert!(!rows(&book(), false, true).contains(&Row::AntigravityHere));
@@ -859,7 +867,8 @@ mod tests {
                 Row::OpenCodeHere,
                 Row::Recover,
                 Row::Usage,
-                Row::Settings
+                Row::Settings,
+                Row::Remote,
             ]
         );
     }
@@ -896,13 +905,14 @@ mod tests {
                 Row::Open,
                 Row::Usage,
                 Row::Settings,
+                Row::Remote,
                 Row::Header(FAVORITES),
                 Row::Empty(NO_FAVORITES),
                 Row::Header(RECENTS),
                 Row::Empty(NO_RECENTS)
             ]
         );
-        assert_eq!(r.iter().filter(|x| x.selectable()).count(), 3);
+        assert_eq!(r.iter().filter(|x| x.selectable()).count(), 4);
     }
 
     #[test]
@@ -910,16 +920,16 @@ mod tests {
         let r = rows(&book(), true, true);
         assert_eq!(first(&r), 0);
         assert_eq!(step(&r, 0, 1), 1);
-        assert_eq!(step(&r, 7, 1), 9, "salta la cabecera «Favoritas»");
-        assert_eq!(step(&r, 10, 1), 12, "salta la cabecera «Recientes»");
-        assert_eq!(step(&r, 14, 1), 14, "no da la vuelta");
-        assert_eq!(step(&r, 9, -1), 7);
+        assert_eq!(step(&r, 8, 1), 10, "salta la cabecera «Favoritas»");
+        assert_eq!(step(&r, 11, 1), 13, "salta la cabecera «Recientes»");
+        assert_eq!(step(&r, 15, 1), 15, "no da la vuelta");
+        assert_eq!(step(&r, 10, -1), 8);
         assert_eq!(step(&r, 0, -1), 0);
         let v = rows(&FolderBook::default(), false, true);
         assert_eq!(
-            step(&v, 2, 1),
-            2,
-            "«Abrir carpeta…», «Uso de IA» y «Ajustes»: no da la vuelta"
+            step(&v, 3, 1),
+            3,
+            "«AGCIA Remote» es la última acción de este menú"
         );
     }
 
@@ -1058,6 +1068,18 @@ mod tests {
     }
 
     #[test]
+    fn remote_se_abre_desde_archivo_y_la_paleta() {
+        for (ctx, has_project) in [(CmdCtx::default(), false), (full(), true)] {
+            assert!(rows(&book(), has_project, true).contains(&Row::Remote));
+            let items = commands(&ctx);
+            let remote = &items[filter(&items, "agcia remote")[0]];
+            assert_eq!(remote.cmd, Cmd::Remote);
+            assert_eq!(remote.label, AGCIA_REMOTE);
+            assert!(remote.enabled);
+        }
+    }
+
+    #[test]
     fn revisar_cambios_git_solo_requiere_proyecto() {
         let ctx = CmdCtx {
             has_project: true,
@@ -1109,6 +1131,7 @@ mod tests {
                 it.cmd,
                 Cmd::Settings
                     | Cmd::Android
+                    | Cmd::Remote
                     | Cmd::NextAttention
                     | Cmd::ToggleDnd
                     | Cmd::DiagOpenLog

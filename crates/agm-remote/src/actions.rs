@@ -2,7 +2,7 @@
 //! las decisiones y las transiciones del turno con la revocación.
 mod approvals;
 use crate::{
-    codex::{Codex, VERSION},
+    codex::{Cancel, Codex, VERSION},
     journal::Journal,
 };
 use approvals::Approvals;
@@ -86,9 +86,13 @@ impl Actions {
         project_id: &str,
         public_key: &[u8],
         permissions: &[String],
+        cancel: Option<Cancel>,
     ) -> Result<Self, u16> {
+        if cancel.as_ref().is_some_and(Cancel::stopped) {
+            return Err(503);
+        }
         let journal = Journal::open(project, public_key)?;
-        let provider = Codex::start(binary, project).map_err(|_| 503u16)?;
+        let provider = Codex::start(binary, project, cancel).map_err(|_| 503u16)?;
         let session = hash(format!("{pc_id}:{}", provider.thread()).as_bytes());
         Ok(Self {
             provider: Some(provider),
@@ -153,6 +157,10 @@ impl Actions {
         self.provider = None;
         self.approvals = Approvals::default();
         self.status = "disconnected";
+    }
+
+    pub(crate) fn disconnected(&self) -> bool {
+        self.provider.is_none()
     }
 
     pub(crate) fn refresh(&mut self) {

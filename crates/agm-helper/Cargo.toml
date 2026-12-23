@@ -11,6 +11,7 @@ workspace = true
 
 [dependencies]
 agm-proto.workspace = true
+agm-remote = { path = "../agm-remote" }
 agm-tree.workspace = true
 agm-git.workspace = true
 agm-fsops.workspace = true

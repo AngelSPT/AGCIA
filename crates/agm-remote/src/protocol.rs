@@ -4,8 +4,10 @@ use std::collections::{HashSet, VecDeque};
 use std::time::{Duration, Instant};
 
 use crate::actions::Actions;
+use crate::codex::Cancel;
+use agm_proto::remote::Activity;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine};
-use http::{HeaderMap, Method, Request, Response};
+use http::{HeaderMap, Method, Request, Response, StatusCode};
 use ring::{digest, hmac, rand, signature};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -13,8 +15,10 @@ use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 
 type Input = Request<Vec<u8>>;
 type Output = Response<Vec<u8>>;
-const MINUTE: Duration = Duration::from_secs(60);
-const ACCESS: Duration = Duration::from_secs(300);
+pub const PAIRING_SECONDS: u32 = 60;
+pub const ACCESS_SECONDS: u32 = 300;
+const MINUTE: Duration = Duration::from_secs(PAIRING_SECONDS as u64);
+const ACCESS: Duration = Duration::from_secs(ACCESS_SECONDS as u64);
 const CREATE: &str = "/v1/pairings";
 const SECRET: &str = "x-agcia-pairing-secret";
 const AUTH: &str = "authorization";
@@ -25,6 +29,9 @@ const RESOLVE: &str = "approval.resolve";
 pub struct CodexProfile {
     pub binary: String,
     pub project: String,
+    pub submit: bool,
+    pub decide: bool,
+    pub cancel: Option<Cancel>,
 }
 
 pub enum Decision {
@@ -272,6 +279,20 @@ fn route(req: &Input) -> Result<Operation, u16> {
     }
 }
 
+pub fn activity(req: &Input, status: StatusCode) -> Option<Activity> {
+    if !status.is_success() {
+        return Some(Activity::Rejected);
+    }
+    match route(req).ok()? {
+        Operation::Capabilities | Operation::Snapshot => Some(Activity::Read),
+        Operation::Action(SUBMIT) if req.method() == Method::GET => Some(Activity::Receipt),
+        Operation::Action(SUBMIT) => Some(Activity::Instruction),
+        Operation::Action(RESOLVE) if req.method() == Method::GET => Some(Activity::Approvals),
+        Operation::Action(RESOLVE) => Some(Activity::Decision),
+        _ => None,
+    }
+}
+
 fn verify(key: &[u8], message: &str, signature: &str) -> Result<(), u16> {
     let der = B64.decode(signature).map_err(|_| 401u16)?;
     signature::UnparsedPublicKey::new(&signature::ECDSA_P256_SHA256_ASN1, key)
@@ -328,6 +349,29 @@ impl Protocol {
 
     pub fn awaiting_pairing(&self) -> bool {
         self.pairing.is_none() && !self.revoked
+    }
+
+    pub fn revoked(&self) -> bool {
+        self.revoked
+    }
+
+    pub fn linked(&self) -> bool {
+        self.access.is_some() && !self.revoked
+    }
+
+    pub fn expired(&self) -> bool {
+        let deadline = if let Some(access) = &self.access {
+            access.until
+        } else if let Some(pairing) = &self.pairing {
+            pairing.until
+        } else {
+            self.secret_until
+        };
+        deadline.expired()
+    }
+
+    pub fn provider_disconnected(&self) -> bool {
+        self.actions.as_ref().is_some_and(Actions::disconnected)
     }
 
     pub fn pending(&self) -> Option<(String, String)> {
@@ -571,8 +615,14 @@ impl Protocol {
                 // El mutex impide una revocación concurrente. El reloj, en cambio,
                 // puede vencer durante la lectura de eventos o la reserva en disco.
                 let until = self.access.as_ref().ok_or(401u16)?.until;
+                let cancel = self
+                    .profile
+                    .as_ref()
+                    .and_then(|profile| profile.cancel.as_ref());
                 let actions = self.actions.as_mut().ok_or(403u16)?;
-                let (status, payload) = match actions.request(req, key, || !until.expired()) {
+                let (status, payload) = match actions.request(req, key, || {
+                    !until.expired() && !cancel.is_some_and(Cancel::stopped)
+                }) {
                     Ok(result) => result,
                     Err((status, code)) => (status, error_payload(status, code)),
                 };
@@ -605,8 +655,12 @@ impl Protocol {
             || permissions.len() > 3
             || permissions.iter().enumerate().any(|(i, p)| {
                 permissions[..i].contains(p)
-                    || (p != "read"
-                        && (self.profile.is_none() || !matches!(p.as_str(), SUBMIT | RESOLVE)))
+                    || !match p.as_str() {
+                        "read" => true,
+                        SUBMIT => self.profile.as_ref().is_some_and(|profile| profile.submit),
+                        RESOLVE => self.profile.as_ref().is_some_and(|profile| profile.decide),
+                        _ => false,
+                    }
             })
         {
             return Err(403);
@@ -657,6 +711,7 @@ impl Protocol {
                 &self.project_id,
                 &p.public_key,
                 &p.permissions,
+                profile.cancel.clone(),
             )?;
             if p.until.expired() {
                 return Err(410);
@@ -903,6 +958,9 @@ mod tests {
         let mut p = Protocol::with_profile(Some(CodexProfile {
             binary: "/does-not-exist".into(),
             project: "/tmp".into(),
+            submit: true,
+            decide: true,
+            cancel: None,
         }));
         let c = Client::new();
         let (_, _, grant) = c.grant(&mut p);
@@ -947,6 +1005,9 @@ mod tests {
         let mut p = Protocol::with_profile(Some(CodexProfile {
             binary: "/does-not-exist".into(),
             project: "/tmp".into(),
+            submit: true,
+            decide: true,
+            cancel: None,
         }));
         let c = Client::new();
         let mut body = c.body(&p);
@@ -983,6 +1044,38 @@ mod tests {
                 403,
             );
             assert!(p.access.is_none() && p.actions.is_none());
+        }
+    }
+
+    #[test]
+    fn desktop_pairing_cannot_exceed_either_codex_permission() {
+        let c = Client::new();
+        for (allowed, denied) in [(SUBMIT, RESOLVE), (RESOLVE, SUBMIT)] {
+            let mut p = Protocol::with_profile(Some(CodexProfile {
+                binary: "/does-not-exist".into(),
+                project: "/tmp".into(),
+                submit: allowed == SUBMIT,
+                decide: allowed == RESOLVE,
+                cancel: None,
+            }));
+            let mut body = c.body(&p);
+            for scopes in [json!(["read", denied]), json!(["read", allowed, denied])] {
+                body["requested_permissions"] = scopes;
+                let req = c.request(CREATE, "alta", &body.to_string(), p.secret());
+                check(&mut p, &req, 403);
+                assert!(p.pending().is_none());
+            }
+            body["requested_permissions"] = json!(["read", allowed]);
+            let req = c.request(CREATE, "alta", &body.to_string(), p.secret());
+            let created = check(&mut p, &req, 201);
+            let (id, fingerprint) = p.pending().unwrap();
+            assert_eq!(created["pairing_id"], id);
+            assert_eq!(fingerprint, hash(c.0.public_key().as_ref()));
+            assert_eq!(p.permissions(), format!("read,{allowed}"));
+            assert!(!p.approve("otro-id"));
+            assert!(p.approve(&id));
+            assert!(!p.linked());
+            assert!(p.actions.is_none());
         }
     }
 
@@ -1038,6 +1131,7 @@ mod tests {
         let mut p = Protocol::new();
         let c = Client::new();
         p.secret_until.monotonic = Instant::now();
+        assert!(p.expired());
         let expired = c.request(CREATE, "alta", &c.body(&p).to_string(), p.secret());
         check(&mut p, &expired, 410);
         for status in [401, 410] {
@@ -1048,6 +1142,7 @@ mod tests {
                 p.revoke();
             } else {
                 p.pairing.as_mut().unwrap().until.monotonic = Instant::now();
+                assert!(p.expired());
             }
             assert!(p.pending().is_none());
             assert!(!p.approve(&id));
@@ -1063,6 +1158,7 @@ mod tests {
         );
         assert!(matches!(p.handle(&read), Decision::Snapshot));
         p.access.as_mut().unwrap().until.monotonic = Instant::now();
+        assert!(p.expired());
         assert_eq!(p.finish(&read, Ok(vec![])).status(), 401);
         check(&mut p, &c.request(&path, "confirmar", &body, ""), 410);
     }

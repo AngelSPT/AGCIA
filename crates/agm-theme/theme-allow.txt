@@ -22,3 +22,6 @@ crates/agm-ui/src/divider.rs | const KEY_STEP_BIG: f32 = 64. | const KEY_STEP_BI
 crates/agm-ui/src/code_view.rs | const TOP_EPS: f32 = 0.01 | const TOP_EPS: f32 = 0.01 | tolerancia de redondeo al leer la fila superior del desplazamiento: no es estilo
 # Story 74: Ctrl+rueda en panel táctil (aritmética de entrada, no estilo).
 crates/agm-ui/src/code_view/image.rs | const WHEEL_PX_PER_STEP: f32 = 50. | const WHEEL_PX_PER_STEP: f32 = 50. | píxeles de rueda de un panel táctil por paso de zoom con Ctrl+rueda: geometría de interacción, no estilo
+# Story 196: colores del contenido del código QR que lee la cámara.
+crates/agm-ui/src/tabs/remote/render.rs | white() | white(), | fondo y margen blanco del código QR en todos los temas
+crates/agm-ui/src/tabs/remote/render.rs | black() | black(), | módulos negros del código QR en todos los temas

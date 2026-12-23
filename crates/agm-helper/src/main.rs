@@ -463,9 +463,15 @@ fn main() {
         Some(c @ ("install-hooks" | "uninstall-hooks")) => {
             std::process::exit(hooks_cli(c, &argv[1..]))
         }
+        Some("--remote") if argv.len() == 1 => {
+            if agm_remote::desktop() != std::process::ExitCode::SUCCESS {
+                std::process::exit(1);
+            }
+            return;
+        }
         Some("--stdio") => {}
         _ => {
-            eprintln!("uso: agm-helper --stdio | hook <evento> | install-hooks|uninstall-hooks [--settings FICHERO] | --list RUTA [reps] | --usage [días] | --version");
+            eprintln!("uso: agm-helper --stdio | --remote | hook <evento> | install-hooks|uninstall-hooks [--settings FICHERO] | --list RUTA [reps] | --usage [días] | --version");
             std::process::exit(2);
         }
     }

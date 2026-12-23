@@ -29,6 +29,7 @@ mod menus;
 mod panes_ops;
 mod prompts;
 mod queue_glue;
+mod remote;
 mod rename;
 mod render;
 mod restart;
@@ -194,6 +195,7 @@ pub struct WorkspaceView {
     history: Option<history_glue::HistorySlot>,
     git_review: Option<git_review::Review>,
     android: android::Android,
+    remote: Option<remote::Panel>,
     /// Story 156: diálogo de valor/confirmación de la inserción de una plantilla de prompt.
     ask: Option<prompts::AskSlot>,
     /// Story 165 (FR-107): colas de prompts por sesión, casillas del Panel y modales de envío/cola.
@@ -467,6 +469,7 @@ impl WorkspaceView {
         window.on_window_should_close(cx, move |_w, cx| {
             // Story 34: con cambios sin guardar en el editor, cerrar la ventana pide confirmación (no se cierra aún).
             let blocked = me.update(cx, |this, cx| {
+                this.close_remote(false, cx);
                 this.save_now();
                 // Story 44 (QA 43 D2): el hilo de guardado de `folders.json` se vacía antes de cerrar (última apertura incluida).
                 if let Some(f) = &this.cfg.folders {
@@ -570,6 +573,7 @@ impl WorkspaceView {
             history: None,
             git_review: None,
             android: android::Android::default(),
+            remote: None,
             ask: None,
             queues,
             panel_checked: HashSet::new(),

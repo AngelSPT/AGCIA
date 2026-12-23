@@ -23,8 +23,7 @@ Por ejemplo, puedes dejar a Codex revisando un cambio en un proyecto, ejecutar p
 - **Revisar cambios.** Busca en todo el proyecto, abre una ruta de la terminal con `Ctrl+clic`, compara ediciones externas y revisa las diferencias de Git antes de hacer un commit.
 - **Desarrollar para Android.** Abre la paleta con `Ctrl+Shift+P` y busca [Android](docs/manual-usuario.md#desarrollo-android). Comprueba el entorno, inicia un emulador de Windows, compila en modo debug o ejecuta pruebas unitarias. Las herramientas Android son opcionales y se consultan a petición.
 - **Coordinar agentes.** Consulta el historial, reanuda conversaciones compatibles y envía instrucciones a varias sesiones. Las colas y los datos de uso dependen de la integración de cada agente.
-
-La conexión desde un teléfono está en desarrollo. [AGCIA Remote](docs/agcia-remote.md) permite vincular el piloto Android y consultar sesiones en WSL. El [perfil opcional de Codex](docs/agcia-remote.md#acciones-de-codex-en-desktop) admite instrucciones y decisiones sobre comandos desde un cliente compatible. La APK piloto sigue en modo de lectura. Se inicia por separado y queda desactivado en la instalación habitual.
+- **Conectar el teléfono.** Abre **Archivo → AGCIA Remote** en un proyecto WSL. El [panel de Remote](docs/agcia-remote.md#emparejar-desde-desktop) permite seleccionar un Android conectado a Tailscale, generar un QR, autorizar un vínculo temporal y revocarlo. El piloto de Codex usa un hilo independiente y requiere permisos explícitos. Remote está apagado por defecto.
 
 <details>
 <summary>Ver el editor de Markdown con vista previa en paralelo</summary>
@@ -133,7 +132,7 @@ bash scripts/embed-helper.sh
 ./crates/agm-app/assets/helper/agm-helper --version
 ```
 
-El último comando debe imprimir la versión del ayudante. El script usa el destino Linux `musl` si está instalado y, en su defecto, usa `gnu`. Para preparar un paquete para otros equipos, puedes ejecutar `rustup target add x86_64-unknown-linux-musl` antes de compilar el ayudante.
+El último comando debe imprimir la versión del ayudante. El script usa el destino Linux `musl` si están instalados el destino de Rust y su compilador C. Para preparar un paquete estático en Ubuntu instala `musl-tools` y ejecuta `rustup target add x86_64-unknown-linux-musl` antes de compilar. Si faltan, se usa `gnu` y la distribución de destino debe tener una versión compatible de glibc.
 
 ### 4. Compilar en Windows
 

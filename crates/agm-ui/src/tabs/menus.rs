@@ -214,6 +214,14 @@ impl WorkspaceView {
                 self.close_file_menu(false, cx);
                 self.open_settings(prev, cx);
             }
+            Row::Remote => {
+                let prev = self
+                    .file_menu
+                    .as_ref()
+                    .map_or(Restore::Terminal, |m| m.prev_focus);
+                self.close_file_menu(false, cx);
+                self.open_remote(prev, window, cx);
+            }
             Row::Favorite(p) | Row::Recent { path: p, .. } => {
                 self.close_file_menu(false, cx);
                 self.open_or_focus(&p, window, cx);
@@ -538,6 +546,7 @@ impl WorkspaceView {
             Cmd::ToggleDnd => self.toggle_dnd(cx),
             Cmd::GitReview => self.open_git_review(None, cx),
             Cmd::Android => self.open_android(cx),
+            Cmd::Remote => self.open_remote(self.prev_focus, window, cx),
             Cmd::NextAttention => self.next_attention(cx),
             Cmd::ViewChanges => {
                 let act = self.ws.active;
@@ -943,6 +952,7 @@ impl WorkspaceView {
                         cx,
                     ),
                     Row::Settings => self.menu_action_row(i, file_menu::SETTINGS, None, on, cx),
+                    Row::Remote => self.menu_action_row(i, file_menu::AGCIA_REMOTE, None, on, cx),
                     Row::ClearRecents => {
                         self.menu_action_row(i, file_menu::CLEAR_RECENTS, None, on, cx)
                     }

@@ -254,8 +254,8 @@ impl WorkspaceView {
             this.palette = None; // soltar la paleta suelta su ModalGuard: el terminal vuelve a recibir texto
             this.restore = this.prev_focus;
             this.focus_pending = true;
-            // El salto a una sesión gestiona su propia restauración mientras verifica el destino.
-            if !matches!(ev, PaletteEvent::Command(Cmd::NextAttention)) {
+            // Estos comandos gestionan el foco al abrir el panel o comprobar el destino.
+            if !matches!(ev, PaletteEvent::Command(Cmd::NextAttention | Cmd::Remote)) {
                 this.focus_now(this.prev_focus, cx);
             }
             if let PaletteEvent::Command(c) = ev {
@@ -352,6 +352,7 @@ impl WorkspaceView {
     }
 
     pub(super) fn changed(&mut self, cx: &mut Context<Self>) {
+        self.check_remote_project(cx);
         self.check_git_project();
         self.check_android_project();
         self.android.retain_jobs(&self.ws.tabs);

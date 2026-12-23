@@ -10,7 +10,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
-agm-core.workspace = true
+agm-proto.workspace = true
 agm-git.workspace = true
 base64 = "0.22"
 http = "1"

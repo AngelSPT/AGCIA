@@ -577,3 +577,17 @@ Comprobar envío único con pérdida de respuesta, consulta de recibo, destino o
 ### Verificación
 
 Usar un proyecto temporal con `salidas/` y `evaluacion/fotos/` ignoradas. Comparar el árbol tras cambios externos con un listado completo y con F5. Repetir con `hide_ignored = true` previo y comprobar que cambiar `.gitignore` solo afecta a las marcas. Verificar los patrones de AGCIA y la exclusión de `.git`.
+
+## 15. Historia 196 · AGCIA Remote integrado en Desktop
+
+- **FR-141. Configuración desde la interfaz.** En Desktop Windows/WSL, permitir elegir un proyecto WSL y un teléfono Android visible en la red privada Tailscale. Desde el proyecto seleccionado, preparar y activar HTTPS privado temporal de forma opcional, mostrando el destino exacto y los pasos que requieren acción del usuario. El QR compacto se genera solo bajo demanda y expone únicamente la invitación de un uso. Permitir cancelar la preparación o detener el servicio desde Desktop.
+- **FR-142. Permisos y control local.** Presentar claramente en el PC la identidad y huella del dispositivo, proyecto y permisos solicitados. Ofrecer solo lectura, envío de instrucciones y decisiones `approve_once`/`deny` limitadas a la solicitud vigente de Codex. El PC confirma o rechaza el alta y el teléfono decide sobre cada comando autorizado según FR-136–138. Mostrar estado y actividad sin contenido sensible, permitir revocar cada dispositivo y limpiar el servicio y sus datos temporales al detenerlo o al fallar.
+- **NFR-17. Seguridad y alcance.** Mantener compatibilidad con el contrato Mobile y los límites de §10–13. HTTPS solo será privado, temporal y restringido al proyecto elegido. Nunca usar Tailscale Funnel ni sobrescribir configuración existente. No conceder permisos persistentes, no controlar terminales ya abiertos y no arrancar procesos, puertos o red de Remote en reposo. Informar errores sin revelar secretos. Ante configuración incompatible, incertidumbre o fallo, mantener el acceso cerrado y ofrecer limpieza.
+
+### Supuestos
+
+- **S367.** El piloto existente de Mobile es el cliente Android objetivo. Esta historia integra su flujo de Remote en Desktop sin modificar ni ejecutar Android. Se valida con datos sintéticos y dobles locales. La preparación real de red y el uso de dispositivos quedan fuera del desarrollo.
+
+### Verificación
+
+Ejercitar con dobles la selección de proyecto/dispositivo, preparación cancelada y fallida, invitación QR bajo demanda, permisos, decisiones limitadas, actividad, revocación, parada y limpieza. Comprobar que no se altera configuración preexistente ni se usa Funnel. No activar red ni dispositivos reales durante el desarrollo.

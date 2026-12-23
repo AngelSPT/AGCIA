@@ -1,7 +1,8 @@
-//! FR-132. La invitación se genera en memoria y se dibuja solo en la consola.
+//! La invitación se genera en memoria y se dibuja en la consola o en Desktop.
 use crate::protocol::{self, Protocol};
+use agm_proto::remote::Event;
 use http::HeaderMap;
-use qrcode::{render::unicode::Dense1x2, QrCode};
+use qrcode::{render::unicode::Dense1x2, Color, QrCode};
 use serde::Serialize;
 use std::{
     io::{self, IsTerminal, Write},
@@ -32,6 +33,36 @@ impl Origin {
 
     pub fn matches(&self, headers: &HeaderMap) -> bool {
         protocol::single(headers, "host") == Some(&self.0[HTTPS.len()..])
+    }
+
+    pub fn event(&self, auth: &Protocol) -> io::Result<Event> {
+        let invitation = Invitation::new(self, auth);
+        let code = invitation.code()?;
+        let width = code.width();
+        let side = width + 8;
+        let rows = (0..side)
+            .map(|y| {
+                (0..side)
+                    .map(|x| match (x.checked_sub(4), y.checked_sub(4)) {
+                        (Some(x), Some(y))
+                            if x < width && y < width && code[(x, y)] == Color::Dark =>
+                        {
+                            '1'
+                        }
+                        _ => '0',
+                    })
+                    .collect()
+            })
+            .collect();
+        if auth.secret_expired() {
+            return Err(io::Error::other("Invitación vencida"));
+        }
+        Ok(Event::Invitation {
+            project_id: invitation.project_id.to_owned(),
+            server: invitation.server_fingerprint,
+            rows,
+            seconds: protocol::PAIRING_SECONDS,
+        })
     }
 
     fn require_terminal() -> io::Result<()> {
@@ -114,10 +145,12 @@ impl<'a> Invitation<'a> {
     }
 
     fn render(&self) -> io::Result<String> {
+        Ok(self.code()?.render::<Dense1x2>().quiet_zone(true).build())
+    }
+
+    fn code(&self) -> io::Result<QrCode> {
         let payload = serde_json::to_vec(self)?;
-        let code =
-            QrCode::new(payload).map_err(|_| io::Error::other("No se pudo generar el QR"))?;
-        Ok(code.render::<Dense1x2>().quiet_zone(true).build())
+        QrCode::new(payload).map_err(|_| io::Error::other("No se pudo generar el QR"))
     }
 }
 
@@ -231,5 +264,39 @@ mod tests {
             panic!("QR demasiado grande")
         };
         assert!(!error.to_string().contains(auth.secret()));
+    }
+
+    #[test]
+    fn desktop_rows_encode_the_same_invitation_with_four_white_modules() {
+        let auth = Protocol::new();
+        let origin = Origin::parse("https://pc.red.ts.net".into()).unwrap();
+        let event = origin.event(&auth).unwrap();
+        assert!(!serde_json::to_string(&event)
+            .unwrap()
+            .contains(auth.secret()));
+        let Event::Invitation {
+            project_id,
+            server,
+            rows,
+            seconds,
+        } = event
+        else {
+            panic!("se esperaba la invitación")
+        };
+        assert_eq!(project_id, auth.project_id());
+        assert_eq!(server, auth.server_fingerprint());
+        assert_eq!(seconds, 60);
+        let grid = Invitation::new(&origin, &auth).code().unwrap();
+        assert_eq!(rows.len(), grid.width() + 8);
+        for (y, row) in rows.iter().enumerate() {
+            assert_eq!(row.len(), rows.len());
+            for (x, bit) in row.bytes().enumerate() {
+                let inside = 4..grid.width() + 4;
+                let dark = inside.contains(&x)
+                    && inside.contains(&y)
+                    && grid[(x - 4, y - 4)] == Color::Dark;
+                assert_eq!(bit, if dark { b'1' } else { b'0' });
+            }
+        }
     }
 }

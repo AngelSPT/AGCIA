@@ -360,6 +360,18 @@ En Windows, si la ruta del proyecto o del JDK (`JAVA_HOME`) contiene `&` o `^`, 
 
 Tras confirmar puedes seguir usando tus terminales y agentes. Vuelve al panel Android del mismo proyecto para revisar el resultado y el tramo final de la salida. Si el proyecto usa variantes personalizadas, consulta las tareas disponibles en su documentación. La instalación de la APK en un dispositivo se hace por separado.
 
+## AGCIA Remote
+
+En Windows abre la pestaña del proyecto WSL y elige **Archivo → AGCIA Remote**. También puedes buscar «AGCIA Remote» en la paleta con `Ctrl+Shift+P`. Si aparece un aviso de versión, usa **Ayuda → Actualizar helper de WSL**. Mantén el panel abierto durante la sesión. Al cerrarlo, cambiar de proyecto o salir de AGCIA se retira el acceso.
+
+1. Conecta Windows y el teléfono Android a la misma red de Tailscale. El PC necesita MagicDNS, HTTPS y permiso para usar Serve. Si Serve ya tiene rutas, el panel conserva su configuración y no inicia otra.
+2. Pulsa **Buscar Android**, elige el teléfono y comprueba la carpeta. La lectura es el permiso inicial. Habilita **Envío de instrucciones** y **Decisiones de Codex** solo si los necesitas. Las acciones requieren Codex CLI 0.180.0 en `~/.local/bin/codex` dentro de esa distribución. Empieza con una carpeta de prueba sin información privada.
+3. Pulsa **Activar HTTPS privado**. En **AGCIA · Codex piloto** introduce el origen HTTPS que ves en el PC. Pulsa **Comprobar antes de generar el QR** y abre el escáner. Genera el QR desde el panel y escanéalo en el plazo de un minuto. Evita capturas.
+4. Solicita en Android los permisos que habilitaste. Compara en ambas pantallas el proyecto, las huellas del PC y del teléfono, el identificador y los permisos. Si coinciden, marca la casilla de comprobación y pulsa **Autorizar vínculo**. Confirma en Android. Si algo difiere, rechaza la solicitud.
+5. El vínculo dura hasta cinco minutos. Puedes consultar la actividad y revocar desde el panel. Para repetir, inicia otra preparación y genera un código nuevo.
+
+El piloto abre un hilo temporal de Codex independiente de tus terminales. Las instrucciones pueden consumir cuota y enviar datos al proveedor. Revisa el comando y el directorio antes de aprobar una ejecución, que puede salir del entorno de solo lectura. Si se pierde la conexión, consulta el recibo antes de volver a enviar. Revocar cierra el acceso y no deshace acciones anteriores.
+
 ## Panel de sesiones y permisos
 
 La pestaña fija **Panel** (la primera) muestra una tarjeta por cada proyecto abierto con el estado de sus sesiones de agentes: trabajando, esperando un permiso, esperando respuesta, terminado (esperando entrada) o con error. Se alimenta de los *hooks* oficiales de los agentes soportados (instalados por el ayudante de AGCIA en WSL), sin sondeo oculto y sin leer la pantalla de la terminal.

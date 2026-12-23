@@ -1,6 +1,6 @@
 # Estado del proyecto — gestor-multiproyecto
 
-**Feature activa:** AGCIA Remote — Corrección de decisiones con Codex 0.180.0 (194)
+**Feature activa:** v1.16 — AGCIA Remote en la interfaz de Desktop (196)
 **Fase:** completado
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
@@ -208,10 +208,12 @@
 | 193 | [Preparar el puerto antes de emitir el QR](docs/stories/193-agcia-remote-preparacion.md) | completada | FR-134, FR-135 y NFR-14. [QA aprobada](docs/qa/193.md). Emisión diferida y ensayo local Windows → WSL para S4c. |
 | 194 | [Acciones de Codex en Desktop](docs/stories/194-acciones-codex.md) | completada | FR-136 a FR-138 y NFR-15. [QA aprobada](docs/qa/194.md). Emparejamiento, recibos, denegación, aprobación de un uso y revocación comprobados desde Android con Codex 0.180.0. |
 | 195 | [Árbol completo y recarga](docs/stories/195-arbol-completo.md) | completada | FR-139, FR-140 y NFR-16. [QA aprobada](docs/qa/195.md). Visibilidad independiente de Git, vigilancia de subcarpetas y recarga manual. |
+| 196 | [Remote en Desktop](docs/stories/196-remote-desktop.md) | completada | FR-141, FR-142 y NFR-17. [QA aprobada](docs/qa/196.md). Panel de emparejamiento, permisos y revocación para el proyecto WSL activo. |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
 ## Supuestos tomados por las personas
+- S367 (PM, [PRD §15](docs/prd.md)). La historia 196 integra el piloto Android existente sin modificarlo ni ejecutarlo. Se prueba con procesos sintéticos y tráfico local, sin activar acceso real.
 - S366 (PM, [PRD §14](docs/prd.md)). Por petición del usuario, el árbol de todos los proyectos incluye siempre las entradas ignoradas por Git, incluso con `hide_ignored = true` previo. Se conservan los filtros propios de AGCIA. La búsqueda y Git mantienen su comportamiento.
 - S365 (PM, [PRD §13](docs/prd.md)). La historia 194 prepara acciones en Desktop para una sesión dedicada de Codex por stdio. La APK piloto conserva solo lectura. Validación local con un doble del proveedor y datos sintéticos, sin acceso real.
 - S363 (PM, [PRD §12](docs/prd.md)). El operador usa `invite` en la consola privada cuando está listo. Comprobar puerto y `Host` desde Windows hacia WSL no valida el certificado, la política de acceso ni la conexión desde Android.
@@ -350,6 +352,12 @@ olders.json`; tope de recientes 10.
 - Notas de consumo de cuota: —
 
 ## Última sesión
+
+- Fecha: 2026-12-23
+- Resumen — La [historia 196](docs/qa/196.md) integra AGCIA Remote en Archivo y en la paleta de comandos. El panel permite elegir un teléfono, generar el QR, autorizar el vínculo temporal, revisar actividad y revocar. Se verificaron el ayudante empaquetado, los contratos y la recuperación de envíos con un cliente firmado y Codex simulado. No se instaló la nueva versión ni se activó el acceso real.
+- Siguiente paso — Instalar la nueva compilación de Desktop, actualizar el ayudante WSL y validar el panel con la APK piloto de Codex en un proyecto de prueba. Para Android se propone priorizar el seguimiento automático de las solicitudes y la lectura de las respuestas de Codex.
+
+### Validación móvil de la historia 194
 
 - Fecha: 2026-12-23
 - Resumen — Se validó la [historia 194](docs/qa/194.md) desde el teléfono con el auxiliar de `eae060c`. El nuevo vínculo recuperó un recibo anterior. La denegación impidió crear el primer archivo y la aprobación de un uso permitió crear el segundo. Android consultó el recibo sin reenviar y revocó el vínculo. Se verificó el cierre del hilo, el auxiliar y la ruta privada temporal.

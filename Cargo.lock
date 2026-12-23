@@ -153,6 +153,7 @@ dependencies = [
  "agm-fsops",
  "agm-git",
  "agm-proto",
+ "agm-remote",
  "agm-tree",
  "ignore",
  "libc",
@@ -194,8 +195,8 @@ dependencies = [
 name = "agm-remote"
 version = "0.1.0"
 dependencies = [
- "agm-core",
  "agm-git",
+ "agm-proto",
  "base64 0.22.1",
  "http",
  "http-body-util",

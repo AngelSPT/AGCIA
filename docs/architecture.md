@@ -1014,3 +1014,27 @@ Verificar con un doble por stdio y cliente firmado en loopback. Cubrir pérdida 
 **Vigilancia (FR-140, NFR-16).** En el `TreeWatcher` compartido por WSL y Windows, alinear el recorrido inicial y las reconstrucciones con el modo del listado. Para el árbol, aceptar también eventos bajo padres ignorados y registrar las carpetas nuevas o trasladadas con sus descendientes. Conservar la poda en otros consumidores que la soliciten. Mantener el límite de 8.000 directorios y el modo degradado. Excluir `.git` del árbol, conservar sus señales de metadatos y evitar seguir enlaces en las altas dinámicas.
 
 **Coherencia incremental.** En `agm_core::tree`, el empalme de `refresh_dirs` ya hereda la marca `ignored` del directorio y la propaga a los subárboles nuevos. Verificar en una raíz temporal que altas, renombrados y bajas anidados producen las mismas entradas, profundidades y marcas que un listado completo. Cambiar las reglas de Git debe actualizar las marcas sin alterar la lista de rutas.
+
+## 26. Historia 196 · AGCIA Remote integrado en Desktop (PRD §15)
+
+### 26.1 Panel y sesión
+
+El menú Archivo y la paleta abren un panel GPUI asociado a la pestaña WSL activa. El panel muestra distribución, proyecto, teléfono, permisos máximos, estado, vencimiento y actividad. Solo consulta `tailscale status --json` al buscar dispositivos o revalidar la selección. En reposo no abre puertos ni inicia procesos. Cada instancia de Desktop admite un proyecto y un vínculo a la vez.
+
+`agm-core::remote` coordina los procesos en un hilo separado. La interfaz envía órdenes y recibe eventos tipados mediante canales acotados. Al cambiar de proyecto o cerrar el panel se cancela la sesión. El cierre de los procesos tiene un tiempo límite. Los objetos Job de Windows protegen también ante una salida inesperada de Desktop.
+
+### 26.2 Arranque privado y transporte
+
+Desktop inicia `~/.local/bin/agm-helper --remote` mediante `wsl.exe -d <distro> --exec` y un lanzador fijo. Los datos del usuario llegan por un canal JSONL privado sobre la entrada y la salida estándar. El fin de la entrada cancela la sesión. El modo remoto y la herramienta de consola comparten la biblioteca `agm-remote`.
+
+El ayudante escucha en un puerto dinámico de loopback. Windows prueba la conectividad y el filtro de `Host` antes de lanzar `tailscale serve --tls-terminated-tcp=443 --proxy-protocol=1 tcp://127.0.0.1:<puerto>` en primer plano. Desktop conserva el proceso y verifica la ruta, el puerto, el nombre TLS y la versión del protocolo. Si ya existe configuración de Serve o la verificación falla, cancela el arranque. No usa Funnel ni borra rutas de terceros.
+
+El servidor WSL valida una única cabecera PROXY v1 antes de procesar HTTP. Comprueba formato, familia, puerto y dirección del teléfono elegido. También exige el `Host` exacto. El cliente comprueba el certificado HTTPS. La autenticación depende de la firma del dispositivo, la invitación y el consentimiento del operador.
+
+### 26.3 Consentimiento, acceso y pruebas
+
+La invitación de un uso se genera en memoria al pedir el QR. El PC muestra las huellas, el proyecto, el identificador y los permisos solicitados antes de permitir la autorización. La lectura es el permiso inicial. El operador puede habilitar por separado envío y decisiones de Codex. El teléfono decide sobre cada comando del hilo dedicado.
+
+La actividad solo recoge la operación, su resultado y su antigüedad. La revocación o caducidad invalida las credenciales, cierra el servicio temporal y retira el QR. El diario privado de recibos de la historia 194 permite recuperar envíos tras otro emparejamiento.
+
+Las pruebas usan teléfonos y Serve simulados, tráfico de loopback y un doble de Codex. Cubren selección, conflictos, consentimiento, permisos, QR, caducidad, acciones, revocación y cierre. La consola y el contrato de las historias 191–194 siguen disponibles.

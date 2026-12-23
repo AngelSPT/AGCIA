@@ -172,6 +172,10 @@ impl WorkspaceView {
         }
         let ks = &ev.keystroke;
         let m = &ks.modifiers;
+        if self.remote_key(ks, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
         if self.android_key(ks, cx) {
             cx.stop_propagation();
             return;

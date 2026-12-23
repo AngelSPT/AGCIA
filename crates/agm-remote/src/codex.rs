@@ -7,7 +7,11 @@ use std::{
     io::{BufRead, BufReader, Read, Write},
     path::Path,
     process::{Child, ChildStdin, Stdio},
-    sync::mpsc::{self, Receiver, TryRecvError},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc::{self, Receiver, RecvTimeoutError, TryRecvError},
+        Arc,
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -19,6 +23,39 @@ const MAX_EVENTS: usize = 64;
 const COMMAND: &str = "item/commandExecution/requestApproval";
 const RESOLVED: &str = "serverRequest/resolved";
 
+#[derive(Clone, Default)]
+pub(crate) struct Cancel(Arc<AtomicBool>);
+
+impl Cancel {
+    pub(crate) fn stop(&self) {
+        self.0.store(true, Ordering::Release);
+    }
+
+    pub(crate) fn stopped(&self) -> bool {
+        self.0.load(Ordering::Acquire)
+    }
+}
+
+fn recv_before<T>(rx: &Receiver<T>, end: Instant, cancel: Option<&Cancel>) -> Result<T, ()> {
+    let Some(cancel) = cancel else {
+        return rx
+            .recv_timeout(end.saturating_duration_since(Instant::now()))
+            .map_err(|_| ());
+    };
+    while !cancel.stopped() {
+        let remaining = end.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            break;
+        }
+        match rx.recv_timeout(remaining.min(Duration::from_millis(20))) {
+            Ok(value) if !cancel.stopped() => return Ok(value),
+            Err(RecvTimeoutError::Timeout) => (),
+            _ => break,
+        }
+    }
+    Err(())
+}
+
 struct Process(Child);
 
 impl Drop for Process {
@@ -28,7 +65,10 @@ impl Drop for Process {
     }
 }
 
-fn check_version(binary: &str) -> Result<(), ()> {
+fn check_version(binary: &str, cancel: Option<&Cancel>) -> Result<(), ()> {
+    if cancel.is_some_and(Cancel::stopped) {
+        return Err(());
+    }
     let mut child = Process(
         command(binary)
             .arg("--version")
@@ -40,7 +80,7 @@ fn check_version(binary: &str) -> Result<(), ()> {
     );
     let end = Instant::now() + TIMEOUT;
     while child.0.try_wait().map_err(|_| ())?.is_none() {
-        if Instant::now() >= end {
+        if Instant::now() >= end || cancel.is_some_and(Cancel::stopped) {
             return Err(());
         }
         thread::sleep(Duration::from_millis(10));
@@ -58,7 +98,7 @@ fn check_version(binary: &str) -> Result<(), ()> {
             }
         })
         .map_err(|_| ())?;
-    let version = rx.recv_timeout(TIMEOUT).map_err(|_| ())?;
+    let version = recv_before(&rx, Instant::now() + TIMEOUT, cancel)?;
     if version.len() == 128 || version.trim_end() != format!("codex-cli {VERSION}") {
         return Err(());
     }
@@ -121,14 +161,15 @@ pub(crate) struct Codex {
     pending: Vec<Value>,
     thread: String,
     next_id: u64,
+    cancel: Option<Cancel>,
 }
 
 impl Codex {
-    pub(crate) fn start(binary: &str, project: &str) -> Result<Self, ()> {
+    pub(crate) fn start(binary: &str, project: &str, cancel: Option<Cancel>) -> Result<Self, ()> {
         if !Path::new(binary).is_absolute() || !Path::new(project).is_absolute() {
             return Err(());
         }
-        check_version(binary)?;
+        check_version(binary, cancel.as_ref())?;
         let child = command(binary)
             .arg("app-server")
             .current_dir(project)
@@ -138,6 +179,7 @@ impl Codex {
             .spawn()
             .map_err(|_| ())?;
         let mut rpc = Self::connect(Process(child))?;
+        rpc.cancel = cancel;
         let init = rpc.call(
             "initialize",
             json!({
@@ -182,6 +224,7 @@ impl Codex {
             pending: vec![],
             thread: String::new(),
             next_id: 0,
+            cancel: None,
         })
     }
 
@@ -196,21 +239,24 @@ impl Codex {
         let (tx, rx) = mpsc::sync_channel(1);
         let mut line = serde_json::to_vec(&msg).map_err(|_| ())?;
         line.push(b'\n');
+        let cancel = self.cancel.clone();
         thread::Builder::new()
             .spawn(move || {
-                if input.write_all(&line).is_ok() {
+                if !cancel.as_ref().is_some_and(Cancel::stopped) && input.write_all(&line).is_ok() {
                     let _ = tx.send(input);
                 }
             })
             .map_err(|_| ())?;
-        self.input = Some(rx.recv_timeout(TIMEOUT).map_err(|_| ())?);
+        self.input = Some(recv_before(
+            &rx,
+            Instant::now() + TIMEOUT,
+            self.cancel.as_ref(),
+        )?);
         Ok(())
     }
 
     fn receive(&mut self, deadline: Instant) -> Result<Value, ()> {
-        self.frames
-            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-            .map_err(|_| ())
+        recv_before(&self.frames, deadline, self.cancel.as_ref())
     }
 
     fn queue(&mut self, v: Value) -> Result<(), ()> {
@@ -241,6 +287,9 @@ impl Codex {
     }
 
     fn poll(&mut self) -> Result<(), ()> {
+        if self.cancel.as_ref().is_some_and(Cancel::stopped) {
+            return Err(());
+        }
         if self
             .process
             .as_mut()
@@ -449,6 +498,23 @@ sys.stdin.read()
         );
         rpc.resolve(&json!(7), Decision::Cancel).unwrap();
         assert_eq!(rpc.drain().unwrap()[0]["method"], RESOLVED);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn desktop_stop_unblocks_a_pending_rpc_and_reaps_the_provider() {
+        let mut rpc = provider("import sys; sys.stdin.read()");
+        let cancel = Cancel::default();
+        rpc.cancel = Some(cancel.clone());
+        let stop = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(30));
+            cancel.stop();
+        });
+        let started = Instant::now();
+        assert!(rpc.submit("sin respuesta").is_err());
+        assert!(started.elapsed() < Duration::from_secs(1));
+        assert!(rpc.process.is_none());
+        stop.join().unwrap();
     }
 
     #[cfg(unix)]

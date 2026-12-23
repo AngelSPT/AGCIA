@@ -50,6 +50,7 @@ pub mod promptq;
 pub mod pty;
 pub mod ptywriter;
 pub mod recover;
+pub mod remote;
 pub mod scrollbar;
 pub mod search;
 pub mod searchmodel;

@@ -1,6 +1,6 @@
 //! FR-130. Una única lectura, sin shell ni inspección de paneles.
-use agm_core::wsl::encode_cwd;
 use agm_git::proc::command;
+use agm_proto::encode_cwd;
 use std::{collections::HashSet, process::Stdio, time::Duration};
 use tokio::{io::AsyncReadExt, process::Command, time::timeout};
 

@@ -74,6 +74,7 @@ impl Render for WorkspaceView {
         }
         self.ensure_tree(cx);
         self.check_git_project();
+        self.check_remote_project(cx);
         self.check_android_project();
         let active = self.ws.active;
         // QA 47 D1: los modales del árbol de una pestaña que no se ve (otra pestaña activa, Panel, árbol oculto) se cancelan.
@@ -1078,7 +1079,7 @@ impl Render for WorkspaceView {
             .when_some(titlebar, |d, tb| d.child(tb))
             .child(bar)
             .when_some(helper_banner, |d, b| d.child(b))
-            .child(body)
+            .child(self.with_remote_panel(body, window, cx))
             .when_some(self.render_android(window, cx), |d, panel| d.child(panel))
             .when_some(status, |d, s| d.child(s))
             .when_some(self.palette.as_ref().map(|p| p.view.clone()), |d, v| {

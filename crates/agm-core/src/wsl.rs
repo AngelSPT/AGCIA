@@ -92,21 +92,8 @@ pub fn has_control(s: &str) -> bool {
     s.chars().any(|c| c == '\n' || c == '\r' || c == '\0')
 }
 
-const HEX_PREFIX: &str = "hex:";
-
-/// Valor con el que se guarda una carpeta en la opción tmux `@agm_cwd`. `tmux set-option` altera `$` (lo escapa:
-/// `a$b` queda `a\$b`, comprobado) y el formato de `list-sessions` usa `|` como separador, así que una ruta con
-/// `$`, `|` o caracteres de control se guarda como `hex:<utf-8 en hexadecimal>`; el resto, tal cual.
-pub fn encode_cwd(p: &str) -> String {
-    if p.chars().any(|c| c == '$' || c == '|' || c.is_control()) {
-        format!(
-            "{HEX_PREFIX}{}",
-            p.bytes().map(|b| format!("{b:02x}")).collect::<String>()
-        )
-    } else {
-        p.to_string()
-    }
-}
+pub use agm_proto::encode_cwd;
+use agm_proto::HEX_PREFIX;
 
 /// Inversa de [`encode_cwd`]; un valor sin prefijo (o un hex mal formado) se devuelve como está.
 pub fn decode_cwd(v: &str) -> String {

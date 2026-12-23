@@ -1,12 +1,19 @@
 # AGCIA Remote · Desktop y Mobile
 
-El piloto de Android permitió vincular un teléfono con el PC por HTTPS privado y consultar una sesión sintética. La prueba terminó con la ruta temporal cerrada y el seguimiento automático detenido. El visor compacto del QR y el autocompletado del identificador se usaron como auxiliares temporales del ensayo.
+## Emparejar desde Desktop
 
-La historia 194 incorpora [acciones de Codex en Desktop](#acciones-de-codex-en-desktop) para un cliente compatible con el contrato 1.0.0. La aplicación Android se desarrolla en otro repositorio. Consulta `../agcia-android-remote/docs/integracion-desktop.md` desde la raíz de Desktop.
+Con una carpeta de WSL activa, abre **Archivo → AGCIA Remote** o busca el mismo nombre en la paleta de comandos. El [manual del panel](manual-usuario.md#agcia-remote) detalla el emparejamiento. Actualiza el ayudante de la distribución con **Ayuda → Actualizar helper de WSL** al pasar de una versión sin Remote. La aplicación Android piloto se distribuye por separado.
+
+- **Antes de activar**, conecta ambos equipos a Tailscale. El panel de Windows busca `Tailscale/tailscale.exe` en Archivos de programa y muestra los teléfonos Android conectados. Revisa la identidad del teléfono y el nombre HTTPS del PC. Habilitar MagicDNS y HTTPS o cambiar las reglas de la red se hace fuera del panel.
+- **Al activar**, Desktop inicia una instancia privada de `agm-helper --remote` por WSL. Comprueba el puerto y la cabecera `Host` antes de solicitar Serve en primer plano, restringe los clientes por la IP del dispositivo elegido mediante PROXY v1 y comprueba que la ruta TLS de 443 coincide con la instancia. Una configuración existente de Serve bloquea el arranque. El panel no usa Funnel ni cambia reglas de acceso de Tailscale.
+- **Durante el vínculo**, la invitación vive en memoria. El servicio contrasta la firma del dispositivo, el consentimiento local, los permisos máximos y los vencimientos. El teléfono comprueba el certificado. El panel informa del tipo de actividad sin exponer instrucciones, credenciales o comandos.
+- **Al finalizar**, el panel deja de servir la ruta que abrió y cierra su propio proceso de WSL. Se conserva el diario privado de recibos de la historia 194 para recuperar envíos. Una sesión nueva exige un nuevo consentimiento.
+
+Los apartados de consola que siguen son para desarrollo y diagnóstico. No hacen falta para usar el panel.
 
 ## Qué puede probar Mobile
 
-El binario auxiliar de Desktop se ejecuta por separado en WSL. Por defecto solo permite leer metadatos de un proyecto seleccionado en el PC. El arranque normal de la interfaz de AGCIA mantiene Remote desactivado. El perfil inicial es temporal, para un dispositivo por proceso. No modifica los agentes ni la configuración de red.
+El binario de diagnóstico `agm-remote` también puede ejecutarse por separado en WSL. Por defecto solo permite leer metadatos de un proyecto seleccionado en el PC. El arranque normal de la interfaz de AGCIA mantiene Remote desactivado. El perfil inicial es temporal, para un dispositivo por proceso. No modifica los agentes ni la configuración de red.
 
 | Operación | Permiso y efecto |
 | --- | --- |
@@ -88,7 +95,7 @@ El servidor asigna `pairing_id` al recibir la primera petición válida. No debe
 3. En el PC, cotejar la huella de la **clave del teléfono** con la que muestra el cliente, el proyecto y el permiso `read`. Usar `approve ID` solo para esa solicitud. Ante una duda, usar `revoke` o `quit`. Escanear el QR no autoriza lecturas.
 4. Confirmar desde el cliente con la misma clave. Mantener las credenciales en memoria. Verificar en la APK el desbloqueo de Keystore, la revocación y el borrado al desvincular.
 
-Antes de conectar otro teléfono comprueba el certificado real, los permisos de la red privada, que el proxy conserva el nombre exacto y que el salto hacia WSL llega al auxiliar previsto. No relajar la comprobación de `Host` si falla esa prueba. La revisión de seguridad y la autorización para conectar el dispositivo siguen pendientes.
+Antes de conectar otro teléfono comprueba el certificado real, los permisos de la red privada, que el proxy conserva el nombre exacto y que el salto hacia WSL llega al auxiliar previsto. No relajar la comprobación de `Host` si falla esa prueba. El ensayo anterior usó un auxiliar temporal. La prueba con un teléfono real desde el panel integrado sigue pendiente.
 
 ## Intercambio de S4
 
@@ -103,7 +110,7 @@ Usar UTF-8 y base64url sin relleno. El cliente puede obtener la clave de firma c
 
 ## Acciones de Codex en Desktop
 
-La APK piloto solicita únicamente `read`. **No hay botones de envío o aprobación en esa APK.** Para probar las acciones sin teléfono ni credenciales, usa `scripts/check_remote_actions.py` según [Validar el contrato](#validar-el-contrato). El ensayo sustituye Codex por un proceso local y no ejecuta los comandos de ejemplo.
+El piloto original de lectura solo solicita `read`. Para enviar instrucciones y resolver solicitudes usa la APK independiente **AGCIA · Codex piloto** y autoriza esos permisos al crear el vínculo. Para probar las acciones sin teléfono ni credenciales, usa `scripts/check_remote_actions.py` según [Validar el contrato](#validar-el-contrato). El ensayo sustituye Codex por un proceso local y no ejecuta los comandos de ejemplo.
 
 El perfil opcional de WSL requiere Codex CLI 0.180.0. Para iniciar el auxiliar en una consola privada con un proyecto de prueba, indica el ejecutable local de confianza por su ruta absoluta.
 
@@ -153,6 +160,8 @@ python3 -B -m unittest scripts.test_watch_mobile
 La prueba de contrato usa por defecto `../agcia-android-remote/docs/contract/contract.json`. También admite `--contract RUTA`. Genera claves de prueba y abre el binario en loopback con un servidor tmux temporal y un socket independiente. Comprueba la huella, la firma, el consentimiento, la repetición, la visibilidad de las sesiones y la revocación. Los esquemas proceden de Mobile y el firmante de prueba usa Python. La prueba no ejecuta código de Android.
 
 Para ensayar S4b se requieren además Python 3.11 o posterior, OpenSSL, Pillow y `zxing-cpp` (probado con 3.2.2). Ejecuta `python3 -B scripts/check_remote_qr.py`. Añade `--wait-expiry` para esperar también los 60 s reales y verificar el rechazo de la invitación vencida. El ensayo decodifica los semibloques de una pseudoterminal con ZXing y utiliza un proxy local con certificado temporal. Solo el cliente de prueba confía en ese certificado. La conexión se dirige a loopback sin consultar DNS. Se verifican los rechazos de origen, certificado y huella, el consentimiento y las cinco operaciones. Este ensayo no acredita la configuración de Tailscale ni la conectividad desde el teléfono.
+
+Para probar el canal del panel con las mismas dependencias, compila con `cargo build --locked -p agm-helper` y ejecuta `python3 -B scripts/check_remote_desktop.py`. La opción `--binary crates/agm-app/assets/helper/agm-helper` usa el ayudante empaquetado. El ensayo usa un cliente firmado, un doble de Codex, un origen de prueba y tráfico en loopback. Comprueba la lectura del QR, el consentimiento, los permisos, la recuperación de un envío sin duplicarlo y la revocación desde ambos extremos.
 
 ## Seguimiento local de Mobile
 
