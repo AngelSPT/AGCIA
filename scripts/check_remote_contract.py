@@ -47,16 +47,38 @@ def digest(data):
     return enc(hashlib.sha256(data).digest())
 
 
-class Client:
+class Console:
+    def __init__(self, reader, writer):
+        self.reader = reader
+        self.writer = writer
+        self.lines = b""
+
+    def line(self):
+        deadline = time.monotonic() + 8
+        fd = self.reader.fileno()
+        while b"\n" not in self.lines:
+            ready, _, _ = select.select([fd], [], [], max(0, deadline - time.monotonic()))
+            require(ready, "Tiempo agotado esperando la consola local")
+            data = os.read(fd, 8192)
+            require(data, "Cierre inesperado de la consola local")
+            self.lines += data
+        line, self.lines = self.lines.split(b"\n", 1)
+        return line.decode().rstrip("\r")
+
+    def command(self, line, expected):
+        self.writer.write((line + "\n").encode())
+        self.writer.flush()
+        require(self.line() == expected, "El operador no obtuvo el acuse esperado")
+
+
+class Client(Console):
     def __init__(self, contract, process, console=None):
-        self.reader = console or process.stdout
-        self.writer = console or process.stdin
+        super().__init__(console or process.stdout, console or process.stdin)
         self.schemas = contract["$defs"]
         self.key = ec.generate_private_key(ec.SECP256R1())
         self.point = self.key.public_key().public_bytes(
             serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
         self.token = ""
-        self.lines = b""
         props = self.invitation()
         url = urlsplit(props["url"])
         require(url.hostname == "127.0.0.1" and url.port, "Debe escuchar en loopback")
@@ -77,23 +99,6 @@ class Client:
 
     def pending(self):
         return self.line()
-
-    def line(self):
-        deadline = time.monotonic() + 8
-        fd = self.reader.fileno()
-        while b"\n" not in self.lines:
-            ready, _, _ = select.select([fd], [], [], max(0, deadline - time.monotonic()))
-            require(ready, "Tiempo agotado esperando la consola local")
-            data = os.read(fd, 8192)
-            require(data, "Cierre inesperado de la consola local")
-            self.lines += data
-        line, self.lines = self.lines.split(b"\n", 1)
-        return line.decode().rstrip("\r")
-
-    def command(self, line, expected):
-        self.writer.write((line + "\n").encode())
-        self.writer.flush()
-        require(self.line() == expected, "El operador no obtuvo el acuse esperado")
 
     def check(self, name, data):
         schema = {"$ref": "#/$defs/" + name, "$defs": self.schemas}

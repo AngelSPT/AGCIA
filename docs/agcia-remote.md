@@ -1,6 +1,8 @@
 # AGCIA Remote · Desktop y Mobile
 
-Mobile S4a (`e2cfaa5`) probó las cinco operaciones de Desktop 191 (`d9bd81e`) desde Kotlin en la JVM. La historia 192 añade una invitación por QR para S4b. Se mantienen el contrato 1.0.0 y el [perfil de firma](architecture.md#212-perfil-propuesto-para-mobile-fr-129-fr-131). El plan de Mobile se encuentra en `../agcia-android-remote/docs/integracion-desktop.md` desde la raíz de Desktop. Sigue pendiente el ensayo de la APK en la red privada.
+Mobile S4b (`eeeb16a`) generó una APK de ensayo independiente, `dev.agcia.remote.pilot`. Su laboratorio en la JVM comprobó el QR de Desktop 192 (`5867410`) y las cinco operaciones por HTTPS local. Las variantes demo y real de Mobile siguen sin acceso a Internet. La historia 193 permite preparar el puerto de Desktop antes de escanear. Se mantienen el contrato 1.0.0 y el [perfil de firma](architecture.md#212-perfil-propuesto-para-mobile-fr-129-fr-131).
+
+El procedimiento de Mobile está en `../agcia-android-remote/docs/integracion-desktop.md` desde la raíz de Desktop. S4c sigue pendiente de comprobar la red privada, la cámara, el desbloqueo y la retirada de la clave en un dispositivo autorizado.
 
 ## Qué puede probar Mobile
 
@@ -31,6 +33,30 @@ target/debug/agm-remote --project /ruta/absoluta/de/prueba --socket nombre-de-pr
 
 Los teléfonos no deben intentar conectar a su propio `127.0.0.1`. El salto local se reserva al PC. Para un teléfono queda pendiente probar el origen HTTPS exacto a través de [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve), la política de red privada y la revisión de seguridad con el cliente real. Nunca enviar el secreto a una dirección HTTP remota ni seguir redirecciones. Esta entrega no configura Tailscale ni publica un puerto.
 
+## Preparar el puerto para S4c
+
+Desde una terminal privada de WSL, usa una carpeta de ensayo existente y un nombre de servidor tmux de prueba. Sustituye el origen de ejemplo por el nombre HTTPS previsto para el PC. El modo de espera permite comprobar el puerto antes de gastar los 60 segundos que tendrás para escanear.
+
+```bash
+target/debug/agm-remote --project /ruta/absoluta/de/prueba --socket nombre-de-prueba \
+  --origin https://pc-prueba.red-prueba.ts.net --defer-qr
+```
+
+1. La consola muestra la URL de loopback, el origen y `deferred`. Conserva esa consola abierta. En esta fase aún no hay secreto, QR ni acceso a metadatos.
+2. Comprueba en Windows que el puerto indicado llega al auxiliar de WSL. Mientras espera, una consulta a `GET /v1/capabilities` con el nombre correcto en `Host` devuelve **503**. Un nombre distinto devuelve **403**. Si la conexión recién abierta falla, espera un instante y vuelve a comprobar el puerto. Consulta la [guía de red de WSL](https://learn.microsoft.com/en-us/windows/wsl/networking). Mantén la escucha en `127.0.0.1`.
+3. En una prueba privada autorizada, valida por separado el acceso al origen, el certificado, las reglas de la red y el proxy. Cuando el piloto ya tenga el nombre HTTPS comprobado y esté listo para escanear, escribe `invite` en la consola del PC. Empieza el plazo del QR y se conserva el puerto. Continúa con el [cotejo de las dos huellas](#orden-de-verificación-en-android).
+4. `revoke` antes de emitir cancela la invitación. Una segunda orden `invite` se rechaza, incluso tras la caducidad o revocación. Para repetir, sal con `quit`, inicia otro proceso y comprueba de nuevo el puerto. Sin `--defer-qr`, el modo QR inmediato conserva el comportamiento de Desktop 192.
+
+### Ensayo del salto Windows → WSL
+
+Con los [requisitos del laboratorio](#validar-el-contrato), ejecuta el ensayo desde WSL. El script crea su propia instancia temporal y no utiliza la consola del ejemplo anterior.
+
+```bash
+python3 -B scripts/check_remote_qr.py --windows --wait-before-invite
+```
+
+`--windows` usa `/mnt/c/Windows/System32/curl.exe` para comprobar ambos nombres en el mismo puerto de loopback, sin proxy ni redirecciones. Las peticiones de Windows no llevan secretos. Solo se reintenta un fallo de conexión al abrir el puerto. `--wait-before-invite` espera 61 s antes de emitir y comprueba que el QR aún dispone de su plazo completo. La parte HTTPS posterior se ejecuta en WSL. Estas pruebas no publican el servicio ni comprueban Tailscale Serve.
+
 ## Invitación por QR para S4b
 
 Utiliza una consola privada interactiva de WSL con UTF-8, colores ANSI y pantalla alternativa. Se recomiendan 120 columnas y 60 filas para ver el código completo. Evita grabaciones de terminal, capturas y lectores de QR externos. La dirección de este ejemplo es ficticia. La opción `--origin` declara el destino esperado. No instala un certificado, no crea un proxy y no habilita el acceso desde Android.
@@ -58,7 +84,7 @@ El servidor asigna `pairing_id` al recibir la primera petición válida. No debe
 ### Orden de verificación en Android
 
 1. Antes de enviar el secreto, comprobar en el teléfono la versión, el vencimiento y el origen exacto contra el nombre conocido del PC. Rechazar discrepancias, certificados no válidos para ese nombre y toda redirección. Usar la [verificación HTTPS de Android](https://developer.android.com/privacy-and-security/security-ssl). Nunca utilizar un lector que abra el contenido del QR como una URL.
-2. Tras el alta con respuesta 201, cotejar `server_fingerprint` con el QR y la consola **antes de confirmar**. Si difieren, descartar el alta y revocarla en el PC. En S4a, `DesktopClient.begin` conserva la huella y `sessions` la compara con el ID recibido en la instantánea. S4b necesita además la comparación previa con la invitación. Conservar la comprobación de la instantánea.
+2. Tras el alta con respuesta 201, cotejar `server_fingerprint` con el QR y la consola **antes de confirmar**. Si difieren, descartar el alta y revocarla en el PC. El piloto S4b compara la huella en `DesktopClient.begin(invitation)` y vuelve a comprobarla en la instantánea.
 3. En el PC, cotejar la huella de la **clave del teléfono** con la que muestra el cliente, el proyecto y el permiso `read`. Usar `approve ID` solo para esa solicitud. Ante una duda, usar `revoke` o `quit`. Escanear el QR no autoriza lecturas.
 4. Confirmar desde el cliente con la misma clave. Mantener las credenciales en memoria. Verificar en la APK el desbloqueo de Keystore, la revocación y el borrado al desvincular.
 

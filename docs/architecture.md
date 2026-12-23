@@ -968,3 +968,17 @@ Antes de enviar el secreto, el operador coteja el nombre con una fuente independ
 ### 22.3 Laboratorio (S362)
 
 Ejecutar la CLI en una PTY y decodificar los módulos impresos con un lector independiente. Usar un proxy TLS de prueba en loopback con nombre privado sintético, resolución local y certificado verificado. Cubrir las cinco operaciones de §21, origen y certificado incorrectos, `Host` ausente, duplicado o distinto, huella discordante, caducidad, reutilización, falta de aprobación y redirección de consola. Repetir el flujo manual de 191. Sin publicar servicios, acceder a la red privada ni ejecutar Android.
+
+## 23. Historia 193 · Preparación local del piloto de AGCIA Remote (PRD §12)
+
+### 23.1 Espera y emisión (FR-134, FR-135, NFR-14)
+
+Aceptar `--defer-qr` una sola vez, sin valor, con `--origin` válido y entrada y salida en terminal privada (§22). Escuchar solo en `127.0.0.1`. Imprimir en líneas separadas `url=http://127.0.0.1:<puerto>`, `origin=<origen>` y `deferred`. Enviar la ayuda a stderr. Sin la opción, conservar los flujos de §21 y §22.
+
+Serializar bajo el mismo mutex los estados de espera, activo y cancelado. En espera y tras cancelar no hay `Protocol`, secreto, credenciales ni QR. No consultar tmux ni exponer datos del usuario. Solo `invite` en la consola durante la espera crea un `Protocol` nuevo, inicia el plazo de hasta 60 s y muestra la invitación de §22.2. Si falla la emisión, cerrar el auxiliar. Rechazar cualquier reemisión, incluso tras caducar o revocar. Un `revoke` previo cancela definitivamente la emisión. En estado activo se mantienen el consentimiento y la revocación de §21.2. `quit` cierra el proceso.
+
+Al aceptar cada conexión, antes de delegarla, fijar si ya estaba activa (una petición por conexión). Validar siempre primero `Host` según §22.1 y devolver 403 si falla. Con el nombre exacto, devolver 503 para toda conexión aceptada en espera o cancelada, antes de leer el cuerpo y aunque entretanto se haya emitido el QR. Usar los errores del contrato 1.0.0 con `request_id` y `Cache-Control: no-store`, sin rutas nuevas.
+
+### 23.2 Ensayo Windows → WSL (S363, S364)
+
+Con proyecto y nombre sintéticos, arrancar en una PTY de WSL. Desde Windows usar `curl.exe -q --noproxy "*" --max-redirs 0` hacia `http://127.0.0.1:<puerto>/v1/capabilities`, con un margen breve para que se establezca el reenvío NAT. Verificar 403 y 503 en el mismo puerto variando `Host`, correlacionar cada `request_id` y comprobar `no-store`. Tras más de 60 s de espera, emitir desde la PTY y comprobar el plazo completo en el laboratorio de §22.3. Cubrir también una petición parcial durante la transición, la emisión única, la cancelación previa y el cierre. El ensayo solo verifica el puerto y el filtro de nombre. Quedan pendientes la red privada y el teléfono de S4c.

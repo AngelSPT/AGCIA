@@ -3,6 +3,7 @@
 import argparse
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from email.parser import BytesParser
 import http.client
 import json
 import os
@@ -17,12 +18,13 @@ import subprocess
 import tempfile
 import termios
 import threading
+import time
 import uuid
 
 from PIL import Image
 import zxingcpp
 
-from check_remote_contract import AUTH, Client, MOBILE, OPERATIONS, ROOT, SNAP, enc, require
+from check_remote_contract import AUTH, Client, Console, MOBILE, OPERATIONS, ROOT, SNAP, enc, require
 
 HOST = "pc-prueba.red-prueba.ts.net"
 ORIGIN = "https://" + HOST
@@ -86,6 +88,7 @@ class QrClient(Client):
         require("origen" in self.line(), "Falta la indicación de verificar el destino")
         invite = decode(rows)
         validate(invite, ORIGIN, datetime.now(timezone.utc))
+        self.secret_deadline = datetime.fromisoformat(invite["expires_at"])
         for name in ("origin", "project_id", "server_fingerprint", "expires_at"):
             require(fields[name] == invite[name], "QR distinto de la consola")
         rejects(lambda: validate(invite, "https://otro.red-prueba.ts.net", datetime.now(timezone.utc)),
@@ -156,6 +159,7 @@ def exercise(client, scenario):
     if scenario == "expiry":
         require(select.select([client.reader], [], [], 65)[0], "La consola no ocultó el QR")
         require(client.line() == "expired", "Falta el aviso de vencimiento")
+        client.command("invite", "rejected")
         body = dict(device_public_key=enc(client.point), device_label="Prueba de vencimiento",
                     requested_project_ids=[client.project], requested_permissions=["read"])
         client.call("POST", AUTH, [410], body=body, idem="alta")
@@ -189,21 +193,101 @@ def exercise(client, scenario):
     client.call("GET", SNAP, [401])
 
 
-def run(binary, contract, folder, wait_expiry):
+def check_denial(status, headers, data, expected, request_id):
+    require(status == expected, f"Durante la espera se recibió HTTP {status} en vez de {expected}")
+    require(headers.get_all("Cache-Control") == ["no-store"], "Falta no-store en espera")
+    require(headers.get_all("X-Request-Id") == [request_id], "Respuesta de otra solicitud")
+    code = {403: "forbidden", 503: "unavailable"}[expected]
+    require(json.loads(data) == {"request_id": request_id, "error": {
+        "code": code, "message": code, "retryable": expected == 503}},
+        "La respuesta de espera incluye datos inesperados")
+
+
+def windows_probe(port, host, expected):
+    # Usar el ejecutable de Windows, sin configuración de curl, DNS, proxy ni redirecciones.
+    request_id = str(uuid.uuid4())
+    args = ["/mnt/c/Windows/System32/curl.exe", "-q", "--noproxy", "*", "--max-redirs", "0",
+            "--max-time", "4", "--connect-timeout", "2", "--max-filesize", "4096",
+            "--silent", "--include", "--http1.1", "-H", "Host: " + host,
+            "-H", "X-Request-Id: " + request_id, f"http://127.0.0.1:{port}/v1/capabilities"]
+    # El reenvío local de WSL puede tardar un instante al abrir un puerto nuevo.
+    for delay in (0, 0.4, 1):
+        time.sleep(delay)
+        result = subprocess.run(args, capture_output=True, timeout=7)
+        if result.returncode != 7:
+            break
+    require(result.returncode == 0, f"Windows no alcanzó el puerto local (curl {result.returncode})")
+    status_line, _, rest = result.stdout.partition(b"\r\n")
+    headers, _, body = rest.partition(b"\r\n\r\n")
+    require(status_line.startswith(b"HTTP/1.1 "), "Respuesta HTTP inesperada desde Windows")
+    check_denial(int(status_line.split()[1]), BytesParser().parsebytes(headers), body, expected, request_id)
+
+
+def prepare(console, process, contract, scenario, windows, wait_before_invite):
+    terminal = Console(console, console)
+    match = re.fullmatch(r"url=http://127[.]0[.]0[.]1:([0-9]{1,5})", terminal.line())
+    require(match and 0 < int(match[1]) < 65536, "Puerto de preparación inválido")
+    port = int(match[1])
+    require(terminal.line() == "origin=" + ORIGIN and terminal.line() == "deferred",
+            "Espera sin origen o con datos inesperados")
+    terminal.command("approve prueba", "rejected")
+    if scenario == "cancel":
+        terminal.command("revoke", "revoked")
+        terminal.command("invite", "rejected")
+        return None
+    if windows:
+        windows_probe(port, "otro.red-prueba.ts.net", 403)
+        windows_probe(port, HOST, 503)
+        print("Windows → WSL en loopback verificado (403 y 503 en el mismo puerto)", flush=True)
+    if wait_before_invite:
+        time.sleep(61)
+    require(not terminal.lines and not select.select([console], [], [], 0)[0],
+            "La consola emitió datos antes de invite")
+
+    # Enviar el último CRLF solo tras recibir el QR. Una segunda conexión sirve
+    # de barrera para que el auxiliar haya aceptado ya la petición incompleta.
+    request_id = str(uuid.uuid4())
+    with socket.create_connection((LOCAL, port), timeout=5) as partial:
+        partial.sendall((f"GET /v1/capabilities HTTP/1.1\r\nHost: {HOST}\r\n"
+                         f"X-Request-Id: {request_id}\r\n").encode())
+        probe_id = str(uuid.uuid4())
+        conn = http.client.HTTPConnection(LOCAL, port, timeout=5)
+        try:
+            conn.request("POST", AUTH, b"{}", {"Host": HOST, "X-Request-Id": probe_id})
+            reply = conn.getresponse()
+            check_denial(reply.status, reply.headers, reply.read(), 503, probe_id)
+        finally:
+            conn.close()
+        start = datetime.now(timezone.utc)
+        console.write(b"invite\n")
+        client = QrClient(contract, process, console=console)
+        require(client.port == port, "El puerto cambió al emitir la invitación")
+        require(59 <= (client.secret_deadline - start).total_seconds() <= 61,
+                "La preparación consumió tiempo del QR")
+        partial.sendall(b"\r\n")
+        with http.client.HTTPResponse(partial) as reply:
+            reply.begin()
+            check_denial(reply.status, reply.headers, reply.read(), 503, request_id)
+    client.command("invite", "rejected")
+    return client
+
+
+def run(binary, contract, folder, wait_expiry, windows, wait_before_invite):
     sock = "qa192-" + uuid.uuid4().hex[:12]
     env = {**os.environ, "TMUX_TMPDIR": str(folder)}
     env.pop("TMUX", None)
     tmux = ["tmux", "-L", sock, "-f", "/dev/null"]
     args = [binary, "--origin", ORIGIN, "--project", folder, "--socket", sock]
-    denied = subprocess.run(args, input=b"", env=env, capture_output=True, timeout=5)
-    require(denied.returncode != 0 and not denied.stdout and b"secret=" not in denied.stderr,
-            "Se permitió redirigir el QR")
+    for command in (args, [*args, "--defer-qr"]):
+        denied = subprocess.run(command, input=b"", env=env, capture_output=True, timeout=5)
+        require(denied.returncode != 0 and not denied.stdout and b"secret=" not in denied.stderr,
+                "Se permitió redirigir el QR")
     try:
-        subprocess.run([*tmux, "new-session", "-d", "-s", "ensayo", "/bin/sleep 90"],
+        subprocess.run([*tmux, "new-session", "-d", "-s", "ensayo", "/bin/sleep 180"],
                        env=env, check=True, capture_output=True, timeout=5)
         subprocess.run([*tmux, "set-option", "-t", "ensayo", "@agm_cwd", folder],
                        env=env, check=True, capture_output=True, timeout=5)
-        scenarios = ["mismatch", "success"]
+        scenarios = ["cancel", "deferred", "mismatch", "success"]
         if wait_expiry:
             scenarios.append("expiry")
         for scenario in scenarios:
@@ -213,15 +297,23 @@ def run(binary, contract, folder, wait_expiry):
                 attrs = termios.tcgetattr(slave)
                 attrs[3] &= ~termios.ECHO
                 termios.tcsetattr(slave, termios.TCSANOW, attrs)
-                with subprocess.Popen(args, stdin=tty, stdout=tty, stderr=subprocess.PIPE, env=env) as process:
+                deferred = scenario in ("cancel", "deferred")
+                command = args + (["--defer-qr"] if deferred else [])
+                with subprocess.Popen(command, stdin=tty, stdout=tty, stderr=subprocess.PIPE, env=env) as process:
                     try:
-                        client = QrClient(contract, process, console=console)
-                        with proxy(client, folder):
-                            exercise(client, scenario)
+                        if deferred:
+                            client = prepare(console, process, contract, scenario, windows, wait_before_invite)
+                        else:
+                            client = QrClient(contract, process, console=console)
+                        if client is not None:
+                            with proxy(client, folder):
+                                exercise(client, scenario)
+                            if deferred:
+                                client.command("invite", "rejected")
                         console.write(b"quit\n")
                         require(process.wait(timeout=5) == 0, "Cierre de prueba incompleto")
                         errors = process.stderr.read()
-                        require(client.secret.encode() not in errors and b"qr_begin" not in errors,
+                        require((client is None or client.secret.encode() not in errors) and b"qr_begin" not in errors,
                                 "Datos de alta en los diagnósticos")
                     finally:
                         if process.poll() is None:
@@ -235,7 +327,10 @@ if __name__ == "__main__":
     parser.add_argument("--contract", type=Path, default=MOBILE / "docs/contract/contract.json")
     parser.add_argument("--binary", type=Path, default=ROOT / "target/debug/agm-remote")
     parser.add_argument("--wait-expiry", action="store_true", help="Esperar además el plazo real de 60 s")
+    parser.add_argument("--windows", action="store_true", help="Verificar el puerto desde curl.exe de Windows")
+    parser.add_argument("--wait-before-invite", action="store_true", help="Esperar 61 s antes de emitir el QR")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="qa192-") as tmp:
-        run(args.binary, json.loads(args.contract.read_bytes()), Path(tmp), args.wait_expiry)
+        run(args.binary, json.loads(args.contract.read_bytes()), Path(tmp),
+            args.wait_expiry, args.windows, args.wait_before_invite)
     print("QR de consola, origen, certificado, consentimiento y cinco operaciones HTTPS verificados en loopback")

@@ -1,6 +1,6 @@
 # Estado del proyecto — gestor-multiproyecto
 
-**Feature activa:** v1.12 — Verificación del destino de AGCIA Remote (192)
+**Feature activa:** v1.13 — Preparación local de AGCIA Remote para el piloto (193)
 **Fase:** completado
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
@@ -205,10 +205,13 @@
 | 190 | [Iniciar un AVD, compilar y probar](docs/stories/190-android-acciones.md) | completada | FR-127, FR-128 y NFR-11. [QA aprobada](docs/qa/190.md). Arranque de AVD y tareas Gradle confirmadas. |
 | 191 | [AGCIA Remote en Desktop](docs/stories/191-agcia-remote.md) | completada | FR-129 a FR-131 y NFR-12. [QA aprobada](docs/qa/191.md). Emparejamiento manual, lectura local de un proyecto, revocación y seguimiento de Mobile. |
 | 192 | [Verificar el destino de AGCIA Remote](docs/stories/192-agcia-remote-qr.md) | completada | FR-132, FR-133 y NFR-13. [QA aprobada](docs/qa/192.md). Invitación QR opcional y ensayo HTTPS en loopback para S4b. |
+| 193 | [Preparar el puerto antes de emitir el QR](docs/stories/193-agcia-remote-preparacion.md) | completada | FR-134, FR-135 y NFR-14. [QA aprobada](docs/qa/193.md). Emisión diferida y ensayo local Windows → WSL para S4c. |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
 ## Supuestos tomados por las personas
+- S363 (PM, [PRD §12](docs/prd.md)). El operador usa `invite` en la consola privada cuando está listo. Comprobar puerto y `Host` desde Windows hacia WSL no valida el certificado, la política de acceso ni la conexión desde Android.
+- S364 (PM, [PRD §12](docs/prd.md)). Historia 193 limitada al laboratorio sintético de Desktop en loopback. Mobile dispone de una APK piloto S4b. Siguen pendientes el teléfono y la red privada de S4c. Sin publicar servicios, modificar instalaciones o red ni ejecutar o modificar Android.
 - S361 (PM, [PRD §11](docs/prd.md)). El operador aporta el origen HTTPS exacto de MagicDNS. El QR identifica la instancia actual y el proyecto. El cliente debe validar HTTPS y cotejar la huella del PC antes de confirmar. En el PC se verifica por separado la clave del cliente.
 - S362 (PM, [PRD §11](docs/prd.md)). Historia 192 limitada a Desktop y laboratorio HTTPS aislado en loopback. Sin publicación, instalaciones ni ejecución de Android. Quedan pendientes la APK, la red privada y el teléfono real.
 
@@ -343,6 +346,12 @@ olders.json`; tope de recientes 10.
 - Notas de consumo de cuota: —
 
 ## Última sesión
+
+- Fecha: 2026-12-23
+- Resumen — Revisé Mobile S4b (`eeeb16a`), la suma SHA-256 del piloto y los informes de 67 pruebas JVM. La [historia 193](docs/qa/193.md) añade `--defer-qr`. Desde Windows se verificaron el puerto de WSL y el filtro de nombre con un proyecto sintético. Tras 61 s de espera, `invite` emitió un QR con sus 60 s completos. Pasaron el contrato manual, el laboratorio HTTPS en WSL, la revocación y la caducidad. Sigue activo el seguimiento de Mobile.
+- Siguiente paso — La [preparación de S4c](docs/agcia-remote.md#preparar-el-puerto-para-s4c) cubre el salto local. No se detectó Tailscale. Siguen pendientes la revisión de seguridad, certificado y reglas de la red privada, conservación de `Host` en Serve y ensayo autorizado del piloto con cámara y Keystore. No se habilitó acceso real.
+
+### Cierre de la historia 192
 
 - Fecha: 2026-12-22
 - Resumen — Revisé Mobile S4a (`e2cfaa5`). Los informes de la JVM confirman las dos pruebas de interoperabilidad con Desktop 191. La [historia 192](docs/qa/192.md) añade `--origin` y un QR de un uso en consola privada. Pasaron las cinco operaciones en un laboratorio HTTPS local con ZXing y el flujo manual de 191. El servidor rechazó la invitación vencida tras 60 s. El observador de WSL detectó los cambios de Mobile y encoló el aviso.

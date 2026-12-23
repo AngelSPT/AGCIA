@@ -34,10 +34,24 @@ impl Origin {
         protocol::single(headers, "host") == Some(&self.0[HTTPS.len()..])
     }
 
-    pub fn show(&self, auth: &Protocol, addr: SocketAddr) -> io::Result<Screen> {
+    fn require_terminal() -> io::Result<()> {
         if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
             return Err(io::Error::other("Se requiere una terminal privada"));
         }
+        Ok(())
+    }
+
+    pub fn defer(&self, addr: SocketAddr) -> io::Result<()> {
+        Self::require_terminal()?;
+        writeln!(
+            io::stdout(),
+            "url=http://{addr}\norigin={}\ndeferred",
+            self.0
+        )
+    }
+
+    pub fn show(&self, auth: &Protocol, addr: SocketAddr) -> io::Result<Screen> {
+        Self::require_terminal()?;
         let invitation = Invitation::new(self, auth);
         let qr = invitation.render()?;
         if auth.secret_expired() {

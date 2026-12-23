@@ -525,3 +525,22 @@ Mobile documentó en S4a (`e2cfaa5`) las cinco operaciones de la historia 191 pr
 ### Verificación
 
 En un laboratorio HTTPS aislado en loopback, comprobar el QR y las cinco operaciones con datos sintéticos. Probar origen erróneo, huella distinta, secreto caducado o reutilizado y falta de consentimiento. Repetir la prueba manual de 191. Sin publicar servicios, instalar componentes, acceder a la red real ni ejecutar código de Android.
+
+## 12. AGCIA Remote · Preparación local del piloto
+
+### Historia 193 — Comprobar el puerto y el destino antes de emitir el QR
+
+Mobile ya dispone de una APK piloto S4b (`eeeb16a`). Para preparar S4c, el operador necesita comprobar desde Windows que alcanza el puerto de WSL y que el auxiliar reconoce el nombre esperado sin consumir los 60 s de la invitación.
+
+- **FR-134. Espera sin acceso.** La opción `--defer-qr` requiere `--origin` válido y consola interactiva privada. Mostrar el puerto local y el origen esperado. Durante la espera no generar secreto, QR ni credenciales. En una ruta existente como `GET /v1/capabilities`, responder 403 ante un `Host` incorrecto y 503 ante el nombre exacto sin puerto. Mantener cerradas todas las operaciones, sin revelar datos del proyecto ni añadir rutas.
+- **FR-135. Emisión local única.** Solo la orden humana `invite` en esa consola emite el QR de §11 e inicia su plazo de hasta 60 s. Ninguna petición HTTP puede emitirlo. Repetir la orden nunca renueva la invitación. Un `revoke` previo cancela la emisión para todo el proceso y `quit` cierra el auxiliar.
+- **NFR-14. Compatibilidad.** Mantener el contrato 1.0.0, la escucha exclusiva en `127.0.0.1`, el cotejo de huellas y el consentimiento explícito. Sin la nueva opción se conservan los flujos manual de 191 y QR inmediato de 192.
+
+### Supuestos
+
+- **S363.** El operador decide cuándo emitir la invitación. La comprobación local de puerto y `Host` no acredita el certificado, la política de acceso ni la conexión desde Android.
+- **S364.** El alcance de Desktop se limita a un laboratorio sintético en loopback. Quedan pendientes la red privada y el teléfono real de S4c.
+
+### Verificación
+
+Desde Windows hacia WSL, probar ambos valores de `Host` en el mismo puerto con datos sintéticos. Verificar la espera más allá de 60 s, la emisión única con plazo completo, la cancelación previa, el cierre y las regresiones de 191 y 192. Sin publicar servicios, cambiar instalaciones o red, conectar un teléfono ni ejecutar o modificar Android.

@@ -16,6 +16,7 @@ use protocol::{Decision, Protocol};
 use std::{
     convert::Infallible,
     ffi::OsString,
+    future::Future,
     io::{self, BufRead, Read, Write},
     net::Ipv4Addr,
     path::Path,
@@ -30,7 +31,7 @@ use tokio::{
     time::timeout,
 };
 
-const USAGE: &str = "agm-remote --project <ruta absoluta en WSL> [--port 0] [--socket agm] [--origin https://<pc>.<red>.ts.net]";
+const USAGE: &str = "agm-remote --project <ruta absoluta en WSL> [--port 0] [--socket agm] [--origin https://<pc>.<red>.ts.net [--defer-qr]]";
 const READ_TIMEOUT: Duration = Duration::from_secs(3);
 const MAX_BODY: usize = 16 * 1024;
 const MAX_CONNECTIONS: usize = 16;
@@ -40,12 +41,21 @@ struct Options {
     port: u16,
     socket: String,
     origin: Option<Origin>,
+    defer_qr: bool,
 }
 
 fn options(mut args: impl Iterator<Item = OsString>) -> Option<Options> {
     let (mut project, mut port, mut socket) = (None, None, None);
     let mut origin = None;
+    let mut defer_qr = false;
     while let Some(key) = args.next() {
+        if key == "--defer-qr" {
+            if defer_qr {
+                return None;
+            }
+            defer_qr = true;
+            continue;
+        }
         let value = args.next()?.into_string().ok()?;
         match key.to_str()? {
             "--project" if project.is_none() => {
@@ -59,6 +69,7 @@ fn options(mut args: impl Iterator<Item = OsString>) -> Option<Options> {
             "--origin" if origin.is_none() => origin = Some(Origin::parse(value)?),
             "--socket" if socket.is_none() => {
                 if value.is_empty()
+                    || value == "--defer-qr"
                     || value.len() > 64
                     || value == "."
                     || value == ".."
@@ -73,22 +84,60 @@ fn options(mut args: impl Iterator<Item = OsString>) -> Option<Options> {
             _ => return None,
         }
     }
+    if defer_qr && origin.is_none() {
+        return None;
+    }
     Some(Options {
         project: project?,
         port: port.unwrap_or(0),
         socket: socket.unwrap_or_else(|| "agm".into()),
         origin,
+        defer_qr,
     })
 }
 
+enum State {
+    Waiting,
+    Active(Box<Protocol>),
+    Cancelled,
+}
+
+impl State {
+    fn invite(&mut self) -> Option<&mut Protocol> {
+        if !matches!(self, Self::Waiting) {
+            return None;
+        }
+        *self = Self::Active(Box::new(Protocol::new()));
+        self.active()
+    }
+
+    fn active(&mut self) -> Option<&mut Protocol> {
+        match self {
+            Self::Active(auth) => Some(auth),
+            _ => None,
+        }
+    }
+
+    fn revoke(&mut self) {
+        match self {
+            Self::Active(auth) => auth.revoke(),
+            _ => *self = Self::Cancelled,
+        }
+    }
+
+    fn approve(&mut self, id: &str) -> bool {
+        self.active().is_some_and(|auth| auth.approve(id))
+    }
+}
+
 struct Server {
-    protocol: Mutex<Protocol>,
+    state: Mutex<State>,
     source: tmux::Source,
     origin: Option<Origin>,
 }
 
 impl Server {
-    async fn handle(&self, req: Request<Incoming>) -> Response<Vec<u8>> {
+    async fn handle(&self, req: Request<Incoming>, active_at_accept: bool) -> Response<Vec<u8>> {
         let (parts, body) = req.into_parts();
         if self
             .origin
@@ -96,6 +145,9 @@ impl Server {
             .is_some_and(|origin| !origin.matches(&parts.headers))
         {
             return protocol::error(&parts.headers, 403);
+        }
+        if !active_at_accept {
+            return protocol::error(&parts.headers, 503);
         }
         if body.size_hint().lower() > MAX_BODY as u64 {
             return protocol::error(&parts.headers, 413);
@@ -110,7 +162,10 @@ impl Server {
         };
         let request = Request::from_parts(parts, data);
         let (decision, pending) = {
-            let mut auth = self.protocol.lock().unwrap();
+            let mut state = self.state.lock().unwrap();
+            let Some(auth) = state.active() else {
+                return protocol::error(request.headers(), 503);
+            };
             let before = auth.pending();
             let decision = auth.handle(&request);
             let pending =
@@ -120,7 +175,7 @@ impl Server {
                         let consent = self
                             .origin
                             .as_ref()
-                            .map(|o| o.consent(&auth))
+                            .map(|o| o.consent(auth))
                             .unwrap_or_default();
                         format!("{consent}pending={id} fingerprint={fingerprint}")
                     });
@@ -134,25 +189,36 @@ impl Server {
             Decision::Snapshot => {
                 // Durante la espera puede revocarse por consola o por HTTP.
                 let sessions = self.source.sessions().await;
-                self.protocol.lock().unwrap().finish(&request, sessions)
+                match self.state.lock().unwrap().active() {
+                    Some(auth) => auth.finish(&request, sessions),
+                    None => protocol::error(request.headers(), 503),
+                }
             }
         }
     }
 
-    async fn connection(&self, stream: impl AsyncRead + AsyncWrite + Unpin) {
-        let service = service_fn(|req| async {
-            let response = self.handle(req).await;
-            Ok::<_, Infallible>(response.map(|body| Full::new(Bytes::from(body))))
-        });
-        let connection = http1::Builder::new()
-            .timer(TokioTimer::new())
-            .keep_alive(false)
-            .max_headers(32)
-            .max_header_size(16 * 1024)
-            .max_buf_size(16 * 1024)
-            .header_read_timeout(READ_TIMEOUT)
-            .serve_connection(TokioIo::new(stream), service);
-        let _ = timeout(Duration::from_secs(10), connection).await;
+    // Capturar el estado antes de delegar la conexión, incluso si la tarea
+    // empieza a leer las cabeceras después de la orden invite.
+    fn connection(
+        self: Arc<Self>,
+        stream: impl AsyncRead + AsyncWrite + Unpin,
+    ) -> impl Future<Output = ()> {
+        let active_at_accept = self.state.lock().unwrap().active().is_some();
+        async move {
+            let service = service_fn(|req| async {
+                let response = self.handle(req, active_at_accept).await;
+                Ok::<_, Infallible>(response.map(|body| Full::new(Bytes::from(body))))
+            });
+            let connection = http1::Builder::new()
+                .timer(TokioTimer::new())
+                .keep_alive(false)
+                .max_headers(32)
+                .max_header_size(16 * 1024)
+                .max_buf_size(16 * 1024)
+                .header_read_timeout(READ_TIMEOUT)
+                .serve_connection(TokioIo::new(stream), service);
+            let _ = timeout(Duration::from_secs(10), connection).await;
+        }
     }
 }
 
@@ -174,23 +240,30 @@ fn console() -> mpsc::Receiver<String> {
 
 async fn serve(opts: Options) -> io::Result<()> {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, opts.port)).await?;
-    let auth = Protocol::new();
     eprintln!("Comprueba la huella, el proyecto y el permiso read antes de aprobar.");
     eprintln!("Usa approve ID para aprobar, revoke para revocar y quit para salir.");
     let addr = listener.local_addr()?;
-    let mut screen = if let Some(origin) = &opts.origin {
-        Some(origin.show(&auth, addr)?)
-    } else {
-        writeln!(
-            io::stdout(),
-            "url=http://{addr}\nproject_id={}\nsecret={}",
-            auth.project_id(),
-            auth.secret()
-        )?;
+    let mut state = State::Waiting;
+    let mut screen = if opts.defer_qr {
+        eprintln!("Usa invite para generar el QR una sola vez o revoke para cancelar.");
+        opts.origin.as_ref().expect("--origin").defer(addr)?;
         None
+    } else {
+        let auth = state.invite().expect("estado inicial");
+        if let Some(origin) = &opts.origin {
+            Some(origin.show(auth, addr)?)
+        } else {
+            writeln!(
+                io::stdout(),
+                "url=http://{addr}\nproject_id={}\nsecret={}",
+                auth.project_id(),
+                auth.secret()
+            )?;
+            None
+        }
     };
     let server = Arc::new(Server {
-        protocol: Mutex::new(auth),
+        state: Mutex::new(state),
         source: tmux::Source::new(opts.socket, &opts.project),
         origin: opts.origin,
     });
@@ -200,12 +273,14 @@ async fn serve(opts: Options) -> io::Result<()> {
     tokio::pin!(interrupt);
     // Revisar también el reloj UTC tras una suspensión, solo mientras se ve el QR.
     let mut check = tokio::time::interval(Duration::from_secs(1));
+    check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut visible = screen.is_some();
     loop {
         tokio::select! {
             result = &mut interrupt, if server.origin.is_some() => return result,
             _ = check.tick(), if visible => {
-                let auth = server.protocol.lock().unwrap();
+                let mut state = server.state.lock().unwrap();
+                let auth = state.active().expect("QR visible");
                 if !auth.awaiting_pairing() {
                     visible = false;
                 } else if auth.secret_expired() {
@@ -217,16 +292,24 @@ async fn serve(opts: Options) -> io::Result<()> {
             line = commands.recv() => {
                 let Some(line) = line else { return Ok(()) };
                 let message = {
-                    let mut auth = server.protocol.lock().unwrap();
+                    let mut state = server.state.lock().unwrap();
                     match line.trim() {
                         "quit" => return Ok(()),
+                        "invite" => {
+                            if let Some(auth) = state.invite() {
+                                screen = Some(server.origin.as_ref().expect("--origin").show(auth, addr)?);
+                                visible = true;
+                                continue;
+                            }
+                            "rejected"
+                        }
                         "revoke" => {
-                            auth.revoke();
+                            state.revoke();
                             drop(screen.take());
                             visible = false;
                             "revoked"
                         }
-                        s if s.strip_prefix("approve ").is_some_and(|id| auth.approve(id)) => "approved",
+                        s if s.strip_prefix("approve ").is_some_and(|id| state.approve(id)) => "approved",
                         _ => "rejected",
                     }
                 };
@@ -235,10 +318,10 @@ async fn serve(opts: Options) -> io::Result<()> {
             incoming = listener.accept() => {
                 let (stream, _) = incoming?;
                 let Ok(permit) = permits.clone().try_acquire_owned() else { continue };
-                let server = server.clone();
+                let connection = server.clone().connection(stream);
                 tokio::spawn(async move {
                     let _permit = permit;
-                    server.connection(stream).await;
+                    connection.await;
                 });
             }
         }
@@ -271,11 +354,17 @@ mod tests {
         assert_eq!(defaults.socket, "agm");
         assert_eq!(defaults.port, 0);
         assert!(defaults.origin.is_none());
+        assert!(!defaults.defer_qr);
         let origin = "https://pc.red.ts.net";
         assert!(parse(&["--project", root, "--origin", origin])
             .unwrap()
             .origin
             .is_some());
+        assert!(
+            parse(&["--defer-qr", "--project", root, "--origin", origin])
+                .unwrap()
+                .defer_qr
+        );
         for args in [
             &[][..],
             &["--project", "."],
@@ -286,9 +375,40 @@ mod tests {
             &["--project", root, "--origin"],
             &["--project", root, "--origin", "http://pc.red.ts.net"],
             &["--project", root, "--origin", origin, "--origin", origin],
+            &["--project", root, "--defer-qr"],
+            &["--project", root, "--origin", origin, "--defer-qr", "1"],
+            &["--project", root, "--origin", origin, "--defer-qr=true"],
+            &[
+                "--project",
+                root,
+                "--origin",
+                origin,
+                "--defer-qr",
+                "--defer-qr",
+            ],
+            &["--project", root, "--socket", "--defer-qr"],
         ] {
             assert!(parse(args).is_none());
         }
+    }
+
+    #[test]
+    fn one_invitation_per_process_and_permanent_cancellation() {
+        let mut state = State::Waiting;
+        assert!(state.active().is_none());
+        assert!(!state.approve("invalid"));
+        let deadline = state.invite().unwrap().secret_expires_at();
+        assert!(state.invite().is_none());
+        assert_eq!(state.active().unwrap().secret_expires_at(), deadline);
+        state.revoke();
+        assert!(state.invite().is_none());
+        assert!(!state.active().unwrap().awaiting_pairing());
+
+        let mut cancelled = State::Waiting;
+        cancelled.revoke();
+        cancelled.revoke();
+        assert!(cancelled.invite().is_none());
+        assert!(cancelled.active().is_none());
     }
 
     #[tokio::test]
@@ -331,17 +451,76 @@ mod tests {
     }
 
     async fn exchange_at(raw: &str, origin: Option<Origin>) -> String {
-        let server = Server {
-            protocol: Mutex::new(Protocol::new()),
+        let server = Arc::new(Server {
+            state: Mutex::new(State::Active(Box::new(Protocol::new()))),
             source: tmux::Source::new("test".into(), "/tmp/unused"),
             origin,
-        };
+        });
+        exchange_with(raw, &server).await
+    }
+
+    async fn exchange_with(raw: &str, server: &Arc<Server>) -> String {
         let (mut client, stream) = duplex(64 * 1024);
         client.write_all(raw.as_bytes()).await.unwrap();
-        server.connection(stream).await;
+        server.clone().connection(stream).await;
         let mut response = String::new();
         client.read_to_string(&mut response).await.unwrap();
         response
+    }
+
+    fn waiting_server() -> Arc<Server> {
+        Arc::new(Server {
+            state: Mutex::new(State::Waiting),
+            source: tmux::Source::new("test".into(), "/tmp/unused"),
+            origin: Origin::parse("https://pc.red.ts.net".into()),
+        })
+    }
+
+    #[tokio::test]
+    async fn waiting_and_cancelled_enforce_host_and_block_every_operation_before_body() {
+        let server = waiting_server();
+        for cancelled in [false, true] {
+            if cancelled {
+                server.state.lock().unwrap().revoke();
+            }
+            for route in [
+                "POST /v1/pairings",
+                "POST /v1/pairings/id/confirm",
+                "GET /v1/capabilities",
+                "GET /v1/snapshot",
+                "DELETE /v1/devices/id",
+                "POST /v1/invite",
+            ] {
+                for (host, status) in [("pc.red.ts.net:443", 403), ("pc.red.ts.net", 503)] {
+                    let raw = format!(
+                        "{route} HTTP/1.1\r\nHost: {host}\r\nX-Request-Id: prep\r\nContent-Length: 16385\r\n\r\n"
+                    );
+                    let response = exchange_with(&raw, &server).await;
+                    assert!(response.starts_with(&format!("HTTP/1.1 {status}")));
+                    assert!(response.contains("cache-control: no-store"));
+                    assert!(response.contains("x-request-id: prep"));
+                    assert!(response.contains(r#""request_id":"prep""#));
+                    assert!(server.state.lock().unwrap().active().is_none());
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn deferred_connection_stays_closed_after_invite() {
+        let server = waiting_server();
+        let (mut client, stream) = duplex(4096);
+        let connection = server.clone().connection(stream);
+        let request = "GET /v1/capabilities HTTP/1.1\r\nHost: pc.red.ts.net\r\n";
+        client.write_all(request.as_bytes()).await.unwrap();
+        server.state.lock().unwrap().invite().unwrap();
+        client.write_all(b"\r\n").await.unwrap();
+        connection.await;
+        let mut response = String::new();
+        client.read_to_string(&mut response).await.unwrap();
+        assert!(response.starts_with("HTTP/1.1 503"));
+        let fresh = exchange_with(&format!("{request}\r\n"), &server).await;
+        assert!(fresh.starts_with("HTTP/1.1 4"));
     }
 
     #[tokio::test]
