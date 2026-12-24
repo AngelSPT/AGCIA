@@ -215,7 +215,7 @@
 | 200 | [Emulador integrado y perfiles AVD](docs/stories/200-android-emuladores.md) | completada | FR-153 a FR-155 y NFR-21. [QA de laboratorio](docs/qa/200.md). |
 | 201 | [Depuración Android con puntos de interrupción](docs/stories/201-android-depuracion.md) | completada | FR-156 a FR-158 y NFR-22. [QA de laboratorio](docs/qa/201.md). |
 | 202 | [Vista previa de Jetpack Compose](docs/stories/202-android-compose.md) | completada | FR-159 a FR-161 y NFR-23. [QA de laboratorio](docs/qa/202.md). |
-| 203 | [Espacio de trabajo remoto en Desktop](docs/stories/203-remote-workspace.md) | completada | FR-162 a FR-165 y NFR-24. [QA de laboratorio](docs/qa/203.md). |
+| 203 | [Espacio de trabajo remoto en Desktop](docs/stories/203-remote-workspace.md) | completada | FR-162 a FR-165 y NFR-24. [QA de laboratorio](docs/qa/203.md). Desktop y ayudante de `5e8a57a` instalados. |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
@@ -366,6 +366,12 @@ olders.json`; tope de recientes 10.
 - Notas de consumo de cuota: —
 
 ## Última sesión
+
+- Fecha: 2026-12-23
+- Resumen — Instalados AGCIA Desktop de `5e8a57a` en Windows y su ayudante en Ubuntu. Se verificaron la versión, la huella del ayudante por protocolo, su inclusión en el ejecutable y los dos modos de Remote en laboratorio. Respaldos `agcia.bak-20261223-211640-pre203.exe` y `agm-helper.bak-20261223-210941-pre203`. Se mantuvo abierta la instancia anterior. El acceso remoto sigue sin activarse en la nueva versión.
+- Siguiente paso — Guardar el trabajo y reabrir AGCIA para cargar la actualización. Probar las herramientas Android en un AVD y validar Remote v2 con el teléfono cuando esté lista la APK compatible.
+
+### Desarrollo de la historia 203
 
 - Fecha: 2026-12-23
 - Resumen — Implementado el modo v2 de Desktop con vínculo persistente revocable, QR, permisos, reconexión, catálogo, archivos y control de terminales reales. Verificados los dos protocolos en laboratorio y compilación Windows. Encargo Mobile en AGCIA-REMOTE-ANDROID-203.md. Sin instalación ni acceso real.
