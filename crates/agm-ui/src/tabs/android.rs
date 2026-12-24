@@ -7,7 +7,9 @@ use agm_theme::Theme;
 use std::cell::OnceCell;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+mod avd;
 mod deploy;
+mod mirror;
 
 mod actions;
 use actions::{Job, Plan};
@@ -18,13 +20,24 @@ struct Project {
     root: Root,
 }
 
+#[derive(Copy, Clone, Default, PartialEq, Eq)]
+enum Page {
+    #[default]
+    Run,
+    Devices,
+    Environment,
+}
+
 struct Panel {
+    page: Page,
     /// También es la generación. Incluso al reabrir la misma sesión se crea otro Arc.
     project: Option<Arc<Project>>,
     result: Option<Result<Report, String>>,
     scroll: ScrollHandle,
     bar: OnceCell<ScrollbarState>,
     confirmation: Option<(Arc<Plan>, ModalGuard)>,
+    avd: avd::Settings,
+    mirror: mirror::Mirror,
     serial: Option<String>,
     apk: Option<agm_mobile::apk::Apk>,
 }
@@ -52,13 +65,22 @@ impl Android {
             .as_ref()
             .filter(|p| p.project.as_deref() == project.as_ref())
             .map(|p| (p.serial.clone(), p.apk.clone()));
+        let page = self
+            .panel
+            .as_ref()
+            .filter(|p| p.project.as_deref() == project.as_ref())
+            .map(|p| p.page)
+            .unwrap_or_default();
         self.stop_deploy();
         self.panel = Some(Panel {
+            page,
             project: project.map(Arc::new),
             result: None,
             scroll: ScrollHandle::new(),
             bar: OnceCell::new(),
             confirmation: None,
+            avd: Default::default(),
+            mirror: Default::default(),
             serial: selection.as_ref().and_then(|s| s.0.clone()),
             apk: selection.and_then(|s| s.1),
         });
@@ -112,13 +134,30 @@ impl WorkspaceView {
         })
     }
 
-    pub(super) fn check_android_project(&mut self) {
+    fn release_screen(&mut self, cx: &mut Context<Self>) {
+        if let Some(panel) = self.android.panel.as_mut() {
+            panel.mirror.release(cx);
+        }
+    }
+
+    pub(super) fn check_android_project(&mut self, cx: &mut Context<Self>) {
         if self.android.panel.is_some() {
             if self.overlay_view() || self.opening_shown().is_some() {
+                self.release_screen(cx);
                 self.android.stop_deploy();
                 self.android.panel = None;
             } else {
-                self.android.retain_project(self.android_project().as_ref());
+                let current = self.android_project();
+                if self
+                    .android
+                    .panel
+                    .as_ref()
+                    .and_then(|p| p.project.as_deref())
+                    != current.as_ref()
+                {
+                    self.release_screen(cx);
+                }
+                self.android.retain_project(current.as_ref());
                 if self.gate.holders() != 1 {
                     self.android.cancel();
                 }
@@ -127,12 +166,14 @@ impl WorkspaceView {
     }
 
     pub(super) fn open_android(&mut self, cx: &mut Context<Self>) {
+        self.release_screen(cx);
         self.android.open(self.android_project());
         self.run_android(cx);
         cx.notify();
     }
 
     pub(super) fn close_android(&mut self, cx: &mut Context<Self>) -> bool {
+        self.release_screen(cx);
         self.android.stop_deploy();
         if self.android.panel.take().is_none() {
             return false;
@@ -154,7 +195,7 @@ impl WorkspaceView {
                     })
                     .await;
             let _ = this.update(cx, |this, cx| {
-                this.check_android_project();
+                this.check_android_project(cx);
                 this.android.finish(&request, result);
                 this.run_android(cx);
                 cx.notify();
@@ -178,13 +219,48 @@ impl WorkspaceView {
             .py(px(t.space.s2))
             .bg(c(t.bg.surface))
             .child(th::text(div(), t.text.md).flex_none().child("Android"))
+            .children(
+                [
+                    (Page::Run, "Ejecutar"),
+                    (Page::Devices, "Emuladores"),
+                    (Page::Environment, "Entorno"),
+                ]
+                .into_iter()
+                .enumerate()
+                .map(|(i, (page, label))| {
+                    let selected = page == panel.page;
+                    th::text(
+                        th::control_button_if(("android-page", i), t, ready),
+                        t.text.sm,
+                    )
+                    .px(px(t.space.s3))
+                    .child(label)
+                    .when(selected, |d| {
+                        d.border_b(px(t.borders.marker))
+                            .border_color(c(t.status.working.fg))
+                    })
+                    .when(ready && !selected, |d| {
+                        d.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            this.release_screen(cx);
+                            if let Some(p) = this.android.panel.as_mut() {
+                                p.avd = Default::default();
+                                p.page = page;
+                                p.scroll.set_offset(Default::default());
+                            }
+                            cx.notify();
+                        }))
+                    })
+                }),
+            )
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
                     .truncate()
                     .text_color(c(t.fg.secondary))
-                    .when_some(panel.project.as_ref(), |d, p| d.child(environment(&p.root))),
+                    .when_some(panel.project.as_ref(), |d, p| {
+                        d.child(format!("{} · {}", environment(&p.root), p.root.path()))
+                    }),
             )
             .child(
                 th::text(
@@ -195,7 +271,7 @@ impl WorkspaceView {
                 .child("Actualizar")
                 .when(ready, |b| {
                     b.on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                        this.check_android_project();
+                        this.check_android_project(cx);
                         if this.android.panel.is_some() {
                             this.open_android(cx);
                         }
@@ -223,6 +299,9 @@ impl WorkspaceView {
         if let Some((plan, _)) = &panel.confirmation {
             content = content.child(self.android_confirmation(plan, cx));
         } else if let Some(p) = &panel.project {
+            if panel.mirror.active() {
+                content = content.child(self.mirror_view(cx));
+            }
             content = content.child(self.android_actions(p, cx));
             content = match &panel.result {
                 None => content.child(div().text_color(c(t.status.working.fg)).child(
@@ -236,9 +315,21 @@ impl WorkspaceView {
                 Some(Ok(report)) => {
                     let wide = f32::from(window.viewport_size().width)
                         >= t.widths.card_min * 2.0 + t.space.s4 * 3.0;
-                    content
-                        .child(self.deploy_view(report, p, cx))
-                        .child(report_view(report, wide, t, self.avd_list(report, p, cx)))
+                    match panel.page {
+                        Page::Run => content
+                            .child(self.deploy_view(report, p, cx))
+                            .when(!panel.mirror.active(), |d| d.child(self.mirror_view(cx))),
+                        Page::Devices => content
+                            .child(th::text(div(), t.text.md).child("Perfiles virtuales (AVD)"))
+                            .child(self.avd_list(report, p, cx))
+                            .child(self.avd_view(report, p, cx)),
+                        Page::Environment => content.child(report_view(
+                            report,
+                            wide,
+                            t,
+                            self.avd_list(report, p, cx),
+                        )),
+                    }
                 }
             };
         } else {
@@ -247,7 +338,8 @@ impl WorkspaceView {
         Some(
             th::text(div(), t.text.base)
                 .flex_none()
-                .h_2_5()
+                .when(!panel.mirror.active(), |d| d.h_2_5())
+                .when(panel.mirror.active(), |d| d.h_2_3())
                 .w_full()
                 .flex()
                 .flex_col()
@@ -379,6 +471,7 @@ mod tests {
 
     fn devices(rows: &[(&str, &str)]) -> Report {
         Report {
+            inventory: Err("sin perfiles".into()),
             checks: vec![],
             avds: Err("Emulador ausente".into()),
             apks: Ok(vec![]),

@@ -1,6 +1,6 @@
 # Estado del proyecto — gestor-multiproyecto
 
-**Feature activa:** v1.17 — Desplegar y ejecutar APK del proyecto (199)
+**Feature activa:** v1.17 — Emulador integrado y perfiles AVD (200)
 **Fase:** completado
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
@@ -212,10 +212,12 @@
 | 197 | [Respuesta de Codex para Android](docs/stories/197-respuesta-codex.md) | completada | FR-143, FR-144 y NFR-18. [QA aprobada](docs/qa/197.md). Desktop y ayudante de `fc7fb3f` instalados. [Encargo Android](AGCIA-REMOTE-ANDROID.md) revisado con el piloto 0.3.0. |
 | 198 | [Reconexión y seguimiento de Codex](docs/stories/198-reconexion.md) | completada | FR-145 a FR-147 y NFR-19. [QA de laboratorio aprobada](docs/qa/198.md). [Integración pendiente en Android](AGCIA-REMOTE-ANDROID-198.md). |
 | 199 | [Desplegar y ejecutar APK del proyecto](docs/stories/199-android-despliegue.md) | completada | FR-148 a FR-152 y NFR-20. [QA de laboratorio](docs/qa/199.md). |
+| 200 | [Emulador integrado y perfiles AVD](docs/stories/200-android-emuladores.md) | completada | FR-153 a FR-155 y NFR-21. [QA de laboratorio](docs/qa/200.md). |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
 ## Supuestos tomados por las personas
+- S371 (PM). Vista ADB limitada a tres capturas por segundo con ampliación. Las imágenes del SDK son locales y los perfiles externos se conservan.
 - S370 (PM). El desarrollo Android se integra en el proyecto actual. Se reutilizan herramientas del entorno y se exige confirmar serie y variante.
 - S369 (PM, [PRD §17](docs/prd.md)). La historia 198 propone recordar un teléfono hasta ocho horas y seguir un turno hasta dos horas, con consentimiento explícito y sin superar la autorización original. Las sesiones interactivas duran hasta cinco minutos. El piloto 0.3.0 conserva su flujo temporal.
 - S368 (PM, [PRD §16](docs/prd.md)). La historia 197 comparte solo la respuesta final de Codex con consentimiento por vínculo y entrega en la raíz las instrucciones para continuar Android. Se conserva el vínculo temporal y se aplaza la reconexión persistente hasta acordar su diseño en ambos proyectos.
@@ -358,6 +360,12 @@ olders.json`; tope de recientes 10.
 - Notas de consumo de cuota: —
 
 ## Última sesión
+
+- Fecha: 2026-12-23
+- Resumen — Vista interactiva de emulador bajo demanda, tres configuraciones y archivo reversible de perfiles propios. Pasaron 36 pruebas del motor, 19 del panel, controles de tema y consola y compilación de Windows. Pendiente usar un AVD real.
+- Siguiente paso — Integrar puntos de interrupción y controles de depuración.
+
+### Entrega 199
 
 - Fecha: 2026-12-23
 - Resumen — Menú, variantes, selección de dispositivo, instalación, apertura y Logcat por PID. Pasaron 26 pruebas del motor, 11 del panel y 23 del menú y el chequeo de compilación Windows.

@@ -647,7 +647,7 @@ Con un proyecto Android Gradle de prueba, comprobar conservación de sesiones, s
 Como desarrollador quiero ver e interactuar con un emulador dentro de AGCIA y preparar AVD para los perfiles de prueba que necesito.
 
 - **FR-153. Vista interactiva.** Permitir abrir/cerrar una vista incrustada del AVD seleccionado, mostrar su estado de arranque y presentar su pantalla actualizada. Enviar interacción de puntero, teclado y teclas de navegación al emulador enfocado; no dirigirla al terminal o editor. Permitir redimensionar la vista y recuperar el emulador como ventana externa.
-- **FR-154. Crear y configurar AVD.** Enumerar perfiles de dispositivo e imágenes de sistema disponibles y permitir crear AVD con nombre único, perfil, imagen, orientación y memoria configurables dentro de límites admitidos por el entorno. Permitir editar configuración de un AVD detenido y eliminarlo solo tras confirmación que identifica el nombre exacto. Informar si falta una imagen o requisito sin descargarlo silenciosamente.
+- **FR-154. Crear y configurar AVD.** Enumerar las imágenes instaladas y perfiles de teléfono o tableta con resolución, orientación, CPU y RAM predefinidas. Elegir un nombre único, imagen y perfil. Para los AVD creados en AGCIA, permitir cambiar el perfil en reposo y retirarlo de la lista sin eliminar datos tras confirmar el nombre exacto. Informar si falta una imagen o requisito sin descargarlo silenciosamente.
 - **FR-155. Estado y acciones.** Mostrar cuál AVD está activo, distinguir arranque, listo, detenido y error; soportar iniciar, detener y reiniciar el seleccionado. Evitar iniciar instancias duplicadas por repetición y explicar conflictos de recursos o compatibilidad.
 - **NFR-21. Recursos y aislamiento.** La vista no debe bloquear la UI ni tomar foco de entrada sin acción del usuario. Respetar límites de memoria, resolución y tasa de refresco configurados; liberar la superficie y procesos al cerrarla. Confirmar toda acción destructiva e identificar siempre el AVD por nombre.
 
@@ -657,7 +657,7 @@ Como desarrollador quiero ver e interactuar con un emulador dentro de AGCIA y pr
 
 ### Verificación
 
-Probar AVD detenido y activo, arranque, interacción de teclado/puntero, redimensionado, cierre y retorno a ventana externa; crear, cambiar configuración y eliminar un AVD temporal; verificar errores por imagen ausente, nombre duplicado y recursos insuficientes. Confirmar que foco e interacción no se filtran a otros paneles.
+Probar AVD detenido y activo, arranque, interacción de teclado/puntero, redimensionado, cierre y retorno a ventana externa; crear, cambiar configuración y archivar un AVD temporal; verificar errores por imagen ausente, nombre duplicado y recursos insuficientes. Confirmar que foco e interacción no se filtran a otros paneles.
 
 ## 20. Historia 201 · Depuración Android con JDWP
 

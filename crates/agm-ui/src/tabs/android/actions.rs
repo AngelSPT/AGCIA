@@ -5,18 +5,20 @@ use agm_mobile::gradle::Task as GradleTask;
 
 pub(super) enum Action {
     Start(String),
+    Manage(agm_mobile::avd::Action),
     Gradle(GradleTask),
     Deploy(agm_mobile::deploy::Action, String, agm_mobile::apk::Apk),
 }
 
 impl Action {
     fn emulator(&self) -> bool {
-        matches!(self, Self::Start(_))
+        matches!(self, Self::Start(_) | Self::Manage(_))
     }
 
     fn category(&self) -> usize {
         match self {
             Self::Start(_) => 0,
+            Self::Manage(_) => 3,
             Self::Gradle(_) => 1,
             Self::Deploy(..) => 2,
         }
@@ -26,6 +28,7 @@ impl Action {
         match self {
             Self::Deploy(action, ..) => super::deploy::label(*action).into(),
             Self::Start(name) => format!("Emulador · {name}"),
+            Self::Manage(action) => super::avd::title(action),
             Self::Gradle(GradleTask::AssembleDebug) => "Compilar debug".into(),
             Self::Gradle(GradleTask::TestDebugUnitTest) => "Pruebas unitarias".into(),
         }
@@ -42,6 +45,7 @@ impl Plan {
     fn execute(&self, mut progress: impl FnMut(String)) -> Result<String, String> {
         let root = &self.project.root;
         match &self.action {
+            Action::Manage(action) => agm_mobile::avd::run(root, action),
             Action::Start(name) => {
                 // La solicitud y la espera pueden llegar dentro del mismo fotograma.
                 let mut previous = String::new();
@@ -96,6 +100,7 @@ impl Android {
             && !self.busy(&plan.project, plan.action.emulator())
             && match &plan.action {
                 Action::Deploy(_, serial, apk) => super::deploy::valid(panel, serial, apk),
+                Action::Manage(action) => super::avd::valid(panel, action),
                 Action::Gradle(_) => true,
                 Action::Start(name) => matches!(&panel.result, Some(Ok(report))
                     if report.avds.as_ref().is_ok_and(|avds| avds.contains(name))),
@@ -182,7 +187,7 @@ impl WorkspaceView {
     }
 
     fn confirm_android(&mut self, plan: Arc<Plan>, cx: &mut Context<Self>) {
-        self.check_android_project();
+        self.check_android_project(cx);
         cx.notify();
         if !self.android.confirm(&plan) {
             return;
@@ -217,7 +222,7 @@ impl WorkspaceView {
             let result = work.await;
             publish(Status::Finished(result), cx);
             let _ = this.update(cx, |this, cx| {
-                this.check_android_project();
+                this.check_android_project(cx);
                 if this
                     .android
                     .panel
@@ -240,6 +245,7 @@ impl WorkspaceView {
         let t = cx.theme();
         let root = &plan.project.root;
         let description = match &plan.action {
+            Action::Manage(action) => super::avd::description(action),
             Action::Start(name) => format!("Se iniciará «{name}» en una ventana de Windows. Si ya está abierto, se comprobará sin iniciarlo de nuevo."),
             Action::Deploy(_, serial, apk) => format!("Dispositivo · {serial}\nAPK · {} · {} · {}\nPaquete · {}\nLa acción usará exactamente esta selección.", apk.module, apk.variant, apk.relative, apk.package),
             Action::Gradle(task) => format!("{}\nEl wrapper y los scripts de Gradle ejecutarán código del proyecto. Confirma solo si confías en esta carpeta.", task.command(root)),
@@ -442,7 +448,7 @@ pub(super) fn action_button(
         .child(label)
         .when(enabled, |b| {
             b.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                this.check_android_project();
+                this.check_android_project(cx);
                 this.android.propose(plan.clone(), &this.gate);
                 cx.notify();
             }))
@@ -470,6 +476,11 @@ mod tests {
             Ok(Report {
                 checks: vec![],
                 apks: Ok(vec![]),
+                inventory: Ok(agm_mobile::avd::Inventory {
+                    images: vec!["system-images;android-35;google_apis;x86_64".into()],
+                    profiles: vec!["Pixel".into(), "Tablet".into()],
+                    running: vec![],
+                }),
                 avds: Ok(vec!["Pixel".into(), "Tablet".into()]),
                 devices: Err("Sin ADB".into()),
             }),
@@ -547,6 +558,58 @@ mod tests {
         ui.update_job(&first, Status::Finished(Err("Tiempo agotado".into())));
         ui.propose(other.clone(), &gate);
         assert!(ui.confirm(&other));
+    }
+
+    #[test]
+    fn gestion_y_arranque_comparten_ocupacion_y_revalidan_el_inventario() {
+        let gate = InputGate::new();
+        let mut ui = Android::default();
+        let create = open(
+            &mut ui,
+            "a",
+            Action::Manage(agm_mobile::avd::Action::Create {
+                image: "system-images;android-35;google_apis;x86_64".into(),
+                name: "AGCIA_test".into(),
+                preset: 0,
+            }),
+        );
+        ui.propose(create.clone(), &gate);
+        assert!(gate.blocked());
+        ui.panel
+            .as_mut()
+            .unwrap()
+            .result
+            .as_mut()
+            .unwrap()
+            .as_mut()
+            .unwrap()
+            .inventory
+            .as_mut()
+            .unwrap()
+            .profiles
+            .push("AGCIA_test".into());
+        assert!(!ui.confirm(&create));
+        ui.panel
+            .as_mut()
+            .unwrap()
+            .result
+            .as_mut()
+            .unwrap()
+            .as_mut()
+            .unwrap()
+            .inventory
+            .as_mut()
+            .unwrap()
+            .profiles
+            .pop();
+        ui.propose(create.clone(), &gate);
+        assert!(ui.confirm(&create));
+        let start = open(&mut ui, "b", Action::Start("Pixel".into()));
+        ui.propose(start.clone(), &gate);
+        assert!(!ui.confirm(&start));
+        ui.update_job(&create, Status::Finished(Ok("Creado".into())));
+        ui.propose(start.clone(), &gate);
+        assert!(ui.confirm(&start));
     }
 
     #[test]

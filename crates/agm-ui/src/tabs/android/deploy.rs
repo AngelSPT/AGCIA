@@ -100,7 +100,7 @@ impl WorkspaceView {
                             ))
                             .when(enabled, |b| {
                                 b.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                                    this.check_android_project();
+                                    this.check_android_project(cx);
                                     if this.android.busy(&generation, false) {
                                         return;
                                     }
@@ -109,6 +109,9 @@ impl WorkspaceView {
                                             .as_ref()
                                             .is_some_and(|p| Arc::ptr_eq(p, &generation))
                                     }) {
+                                        if panel.serial.as_ref() != Some(&serial) {
+                                            panel.mirror.release(cx);
+                                        }
                                         panel.serial = Some(serial.clone());
                                     }
                                     cx.notify();
@@ -146,7 +149,7 @@ impl WorkspaceView {
                             ))
                             .when(available, |b| {
                                 b.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                                    this.check_android_project();
+                                    this.check_android_project(cx);
                                     if this.android.busy(&generation, false) {
                                         return;
                                     }
@@ -241,6 +244,7 @@ mod tests {
         .remove(0);
         std::fs::remove_dir_all(path).unwrap();
         let report = Report {
+            inventory: Err("sin perfiles".into()),
             checks: vec![],
             avds: Ok(vec![]),
             devices: Ok(vec![Device {

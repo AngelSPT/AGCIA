@@ -14,6 +14,7 @@ test-hooks = ["agm-core/test-hooks"]
 workspace = true
 
 [dependencies]
+image = {version="0.25",default-features=false,features=["png"]}
 agm-core.workspace = true
 agm-mobile.workspace = true
 agm-theme.workspace = true

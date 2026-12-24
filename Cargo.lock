@@ -241,6 +241,7 @@ dependencies = [
  "futures",
  "gpui-pre",
  "gpui-pre-platform",
+ "image",
  "windows 0.61.3",
 ]
 

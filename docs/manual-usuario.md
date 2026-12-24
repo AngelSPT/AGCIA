@@ -341,9 +341,17 @@ Pulsa **Actualizar** después de conectar un teléfono, crear un perfil o correg
 
 ### Iniciar un emulador
 
-Busca el nombre del perfil en **Perfiles virtuales (AVD)** y pulsa **Iniciar…**. Revisa el nombre antes de confirmar. El emulador se abre en su propia ventana de Windows. AGCIA comprueba la aceleración, busca el perfil entre los emuladores activos y verifica en su misma serie que Android terminó de arrancar. Si la espera vence, revisa la ventana del emulador antes de reintentar.
+En **Emuladores**, busca el nombre del perfil en **Perfiles virtuales (AVD)** y pulsa **Iniciar…**. Revisa el nombre antes de confirmar. El emulador se abre en su propia ventana de Windows. AGCIA comprueba la aceleración, busca el perfil entre los emuladores activos y verifica en su misma serie que Android terminó de arrancar. Si la espera vence, revisa la ventana del emulador antes de reintentar.
 
 Cerrar el panel mantiene el emulador en marcha. Puedes cerrarlo desde su propia ventana. Para ver los cambios en la lista de ADB, pulsa **Actualizar**.
+
+### Gestionar perfiles y usar la pantalla incrustada
+
+En **Emuladores** elige una imagen de sistema instalada y una configuración de teléfono o tableta. Usa el nombre generado o escribe uno con el prefijo `AGCIA_`. Revisa la memoria, CPU y resolución antes de crear el dispositivo. Si no hay imágenes disponibles, instala una desde SDK Manager y actualiza. Para cambiar la configuración de un perfil creado por AGCIA, primero detenlo. **Archivar** retira el perfil de la lista y conserva sus datos. Los perfiles creados en Android Studio permanecen bajo su gestión.
+
+En **Ejecutar**, selecciona una serie `emulator-…` y pulsa **Ver pantalla del emulador**. Puedes pulsar y arrastrar sobre la imagen, usar los controles de navegación y cambiar el tamaño de la superficie. El teclado se activa expresamente. Suéltalo con `Mayús+Esc`. Para caracteres especiales utiliza el teclado de Android en pantalla.
+
+La vista refleja la ventana del emulador mediante ADB a un máximo de tres capturas por segundo. Para animaciones fluidas usa directamente la ventana externa. Ocultar la pantalla, cambiar de proyecto o cerrar el panel interrumpe las capturas. **Entorno** reúne las comprobaciones de herramientas y destinos.
 
 ### Compilar y probar
 

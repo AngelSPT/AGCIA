@@ -54,7 +54,7 @@ impl WorkspaceView {
     /// Al pasar de oculto a visible, lanza una consulta puntual (`self.cfg.fg` -> `apply_fg`, sin temporizadores).
     pub(super) fn sync_panel_visible(&mut self, cx: &mut Context<Self>) {
         self.check_remote_project(cx);
-        self.check_android_project();
+        self.check_android_project(cx);
         let visible = self.panel_active && !self.overlay_view();
         if let Some(d) = &self.panel_driver {
             d.set_panel_visible(visible);

@@ -4,15 +4,18 @@ use agm_git::proc::command;
 use std::path::PathBuf;
 
 pub mod apk;
+pub mod avd;
 pub mod deploy;
 pub mod device;
 pub mod emulator;
 pub mod gradle;
 mod probe;
 mod run;
+pub mod screen;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Report {
+    pub inventory: Result<avd::Inventory, String>,
     pub apks: Result<Vec<apk::Apk>, String>,
     pub checks: Vec<Check>,
     pub avds: Result<Vec<String>, String>,
@@ -75,6 +78,7 @@ fn diagnose_with(root: &Root, windows: &probe::Windows) -> Report {
         "Comprueba la virtualización y la Plataforma de hipervisor de Windows",
     ));
     Report {
+        inventory: avd::inventory(root),
         apks: apk::discover(root),
         checks,
         avds,

@@ -75,7 +75,7 @@ impl Render for WorkspaceView {
         self.ensure_tree(cx);
         self.check_git_project();
         self.check_remote_project(cx);
-        self.check_android_project();
+        self.check_android_project(cx);
         let active = self.ws.active;
         // QA 47 D1: los modales del árbol de una pestaña que no se ve (otra pestaña activa, Panel, árbol oculto) se cancelan.
         {

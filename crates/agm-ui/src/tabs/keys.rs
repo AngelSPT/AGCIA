@@ -176,7 +176,7 @@ impl WorkspaceView {
             cx.stop_propagation();
             return;
         }
-        if self.android_key(ks, cx) {
+        if self.android_key(ks, cx) || self.avd_key(ks, cx) || self.mirror_key(ks, cx) {
             cx.stop_propagation();
             return;
         }

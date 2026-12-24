@@ -354,7 +354,7 @@ impl WorkspaceView {
     pub(super) fn changed(&mut self, cx: &mut Context<Self>) {
         self.check_remote_project(cx);
         self.check_git_project();
-        self.check_android_project();
+        self.check_android_project(cx);
         self.android.retain_jobs(&self.ws.tabs);
         // La paleta es de una pestaña: si esa pestaña ya no es la activa (cerrada, otra activada), la paleta se descarta
         // y con ella su ModalGuard (otro camino de cierre distinto de Esc/Enter).
