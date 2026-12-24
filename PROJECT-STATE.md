@@ -1,6 +1,6 @@
 # Estado del proyecto — gestor-multiproyecto
 
-**Feature activa:** v1.17 — Emulador integrado y perfiles AVD (200)
+**Feature activa:** v1.17 — Depuración Android con puntos de interrupción (201)
 **Fase:** completado
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
@@ -213,10 +213,12 @@
 | 198 | [Reconexión y seguimiento de Codex](docs/stories/198-reconexion.md) | completada | FR-145 a FR-147 y NFR-19. [QA de laboratorio aprobada](docs/qa/198.md). [Integración pendiente en Android](AGCIA-REMOTE-ANDROID-198.md). |
 | 199 | [Desplegar y ejecutar APK del proyecto](docs/stories/199-android-despliegue.md) | completada | FR-148 a FR-152 y NFR-20. [QA de laboratorio](docs/qa/199.md). |
 | 200 | [Emulador integrado y perfiles AVD](docs/stories/200-android-emuladores.md) | completada | FR-153 a FR-155 y NFR-21. [QA de laboratorio](docs/qa/200.md). |
+| 201 | [Depuración Android con puntos de interrupción](docs/stories/201-android-depuracion.md) | completada | FR-156 a FR-158 y NFR-22. [QA de laboratorio](docs/qa/201.md). |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
 ## Supuestos tomados por las personas
+- S372 (PM). Se requiere una APK única depurable con símbolos. La sesión de jdb observa las fuentes abiertas o con puntos mediante su fecha de modificación.
 - S371 (PM). Vista ADB limitada a tres capturas por segundo con ampliación. Las imágenes del SDK son locales y los perfiles externos se conservan.
 - S370 (PM). El desarrollo Android se integra en el proyecto actual. Se reutilizan herramientas del entorno y se exige confirmar serie y variante.
 - S369 (PM, [PRD §17](docs/prd.md)). La historia 198 propone recordar un teléfono hasta ocho horas y seguir un turno hasta dos horas, con consentimiento explícito y sin superar la autorización original. Las sesiones interactivas duran hasta cinco minutos. El piloto 0.3.0 conserva su flujo temporal.
@@ -360,6 +362,12 @@ olders.json`; tope de recientes 10.
 - Notas de consumo de cuota: —
 
 ## Última sesión
+
+- Fecha: 2026-12-23
+- Resumen — Depuración Java y Kotlin con jdb, verificación del proceso y SHA-256 de la APK, seguimiento de fuentes, controles y Logcat acotado. Pasaron 50 pruebas del motor, 23 de interfaz Android, 8 de temas, 2 de procesos y la comprobación Windows. Pendiente probar con un AVD de laboratorio.
+- Siguiente paso — Integrar vistas previas de Jetpack Compose.
+
+### Entrega 200
 
 - Fecha: 2026-12-23
 - Resumen — Vista interactiva de emulador bajo demanda, tres configuraciones y archivo reversible de perfiles propios. Pasaron 36 pruebas del motor, 19 del panel, controles de tema y consola y compilación de Windows. Pendiente usar un AVD real.

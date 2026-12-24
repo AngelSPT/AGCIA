@@ -1016,6 +1016,22 @@ impl CodeView {
         self.maximized = on;
     }
 
+    pub(crate) fn android_location(&self) -> Result<agm_mobile::source::Location, String> {
+        let row = self
+            .edit
+            .as_ref()
+            .map_or(self.cursor, |e| e.line_col(e.cursor).0);
+        let header = (0..=row).map(|i| {
+            let line = if let Some(edit) = &self.edit {
+                edit.doc.line(i)
+            } else {
+                self.lines.get(i).cloned()
+            };
+            line.unwrap_or_default()
+        });
+        agm_mobile::source::location(&self.path, (row + 1) as u32, self.is_dirty(), header)
+    }
+
     /// Ruta completa del archivo abierto.
     pub fn path(&self) -> &str {
         &self.path

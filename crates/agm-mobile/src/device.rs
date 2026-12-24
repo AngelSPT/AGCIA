@@ -279,13 +279,56 @@ pub fn logcat(
         &format!("--pid={pid}"),
         if errors_only { "*:E" } else { "*:V" },
     ]);
-    stream(
+    capture_log(cmd, stop, &mut progress)
+}
+
+// La interfaz sustituye el resultado en cada notificación. Mantener una cola
+// también al cerrar, sin grabar registros en el disco ni inundar la UI.
+fn capture_log(
+    cmd: Command,
+    stop: &AtomicBool,
+    mut progress: impl FnMut(String),
+) -> Result<String, String> {
+    let mut tail = std::collections::VecDeque::<String>::new();
+    let mut size = 0;
+    let mut sent: Option<std::time::Instant> = None;
+    let result = stream(
         cmd,
         stop,
         Duration::from_secs(120),
         2 * 1024 * 1024,
-        &mut progress,
-    )
+        |mut line| {
+            const LIMIT: usize = 16384;
+            if line.len() >= LIMIT {
+                let mut end = LIMIT - 1;
+                while !line.is_char_boundary(end) {
+                    end -= 1;
+                }
+                line.truncate(end);
+            }
+            line.push('\n');
+            size += line.len();
+            tail.push_back(line);
+            while size > LIMIT || tail.len() > 100 {
+                size -= tail.pop_front().unwrap().len();
+            }
+            if sent.is_none_or(|t| t.elapsed() >= Duration::from_millis(100)) {
+                progress(tail.iter().cloned().collect());
+                sent = Some(std::time::Instant::now());
+            }
+        },
+    );
+    let mut message = tail.into_iter().collect::<String>();
+    match result {
+        Ok(status) => {
+            message.push_str(&status);
+            Ok(message)
+        }
+        Err(status) => {
+            message.push_str(&status);
+            Err(message)
+        }
+    }
 }
 
 fn stream(

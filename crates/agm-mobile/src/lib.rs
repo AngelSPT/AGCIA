@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 pub mod apk;
 pub mod avd;
+pub mod debug;
 pub mod deploy;
 pub mod device;
 pub mod emulator;
@@ -12,6 +13,7 @@ pub mod gradle;
 mod probe;
 mod run;
 pub mod screen;
+pub mod source;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Report {

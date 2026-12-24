@@ -343,6 +343,30 @@ mod tests {
     }
 
     #[test]
+    fn sources_changed_since_attachment_block_execution() {
+        let (temp, root) = fixture();
+        let path = temp.path().join("Main.kt");
+        fs::write(&path, "fun main() {}").unwrap();
+        let apk_path = output(temp.path(), "app", "debug", "app.apk");
+        let apk = discover(&root).unwrap().pop().unwrap();
+        let mut loc =
+            crate::source::location(path.to_str().unwrap(), 1, false, std::iter::empty()).unwrap();
+        crate::source::validate(&root, &apk, &loc).unwrap();
+        loc.dirty = true;
+        assert!(crate::source::validate(&root, &apk, &loc).is_err());
+        loc.dirty = false;
+        let later =
+            apk_path.metadata().unwrap().modified().unwrap() + std::time::Duration::from_secs(20);
+        fs::File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(later)
+            .unwrap();
+        assert!(crate::source::validate_all(&root, &apk, &[loc]).is_err());
+    }
+
+    #[test]
     fn finds_root_multiple_modules_and_flavors_and_revalidates() {
         let (temp, root) = fixture();
         output(temp.path(), "", "debug", "app.apk");

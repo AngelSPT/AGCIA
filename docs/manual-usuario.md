@@ -376,6 +376,14 @@ Tras confirmar puedes seguir usando tus terminales y agentes. Vuelve al panel An
 4. Con la aplicación abierta, elige **Logcat en vivo** o **Logcat · solo errores**. El registro corresponde al proceso del paquete en esa serie. La captura termina al detenerla, cambiar de proyecto, cerrar el panel o alcanzar 120 segundos o 2 MiB. Si la aplicación se reinicia, inicia otra captura.
 5. **Detener** interrumpe el trabajo en curso. Si el dispositivo ya recibió una instalación, verifica su estado antes de repetir. Los módulos con `projectDir` personalizado y las instalaciones de APK divididas pueden necesitar una tarea propia desde la terminal.
 
+### Depurar Kotlin y Java
+
+Abre el archivo y sitúa el cursor en una línea ejecutable. En **Ejecutar** compila, instala y abre una variante depurable. En **Depurar** pulsa **Buscar proceso**, revisa la serie, el paquete y el PID y confirma. Necesitas un JDK de Windows con `bin/jdb.exe`, una única APK instalada del mismo contenido y un dispositivo que permita JDWP y `sha256sum`.
+
+Pulsa **Punto en línea activa del editor**. Consulta en la consola si se ha aceptado, diferido o rechazado. Para clases anidadas o nombres generados, copia el nombre JVM completo y usa **Clase JVM del portapapeles** antes de añadir el punto. Puedes ir al origen, desactivar o quitar un punto. Cuando se detenga, consulta **Pila** y **Variables**, entra en la llamada, salta una línea, sal del método o continúa. La información disponible depende de los símbolos de la compilación.
+
+Guarda y vuelve a compilar e instalar si editas el origen. La comprobación de las fuentes con puntos activos usa su fecha de modificación, por lo que no detecta cambios que conservan una fecha anterior. Al desconectar, cerrar el panel o salir de la sección se detiene la sesión y se retira la redirección temporal de ADB. La duración máxima es de dos horas.
+
 ## AGCIA Remote
 
 En Windows abre la pestaña del proyecto WSL y elige **Archivo → AGCIA Remote**. También puedes buscar «AGCIA Remote» en la paleta con `Ctrl+Shift+P`. Si aparece un aviso de versión, usa **Ayuda → Actualizar helper de WSL**. Mantén el panel abierto durante la sesión. Al cerrarlo, cambiar de proyecto o salir de AGCIA se retira el acceso.

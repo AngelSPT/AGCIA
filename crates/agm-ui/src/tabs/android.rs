@@ -8,6 +8,7 @@ use std::cell::OnceCell;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 mod avd;
+mod debug;
 mod deploy;
 mod mirror;
 
@@ -25,6 +26,7 @@ enum Page {
     #[default]
     Run,
     Devices,
+    Debug,
     Environment,
 }
 
@@ -37,6 +39,7 @@ struct Panel {
     bar: OnceCell<ScrollbarState>,
     confirmation: Option<(Arc<Plan>, ModalGuard)>,
     avd: avd::Settings,
+    debug: debug::Debugger,
     mirror: mirror::Mirror,
     serial: Option<String>,
     apk: Option<agm_mobile::apk::Apk>,
@@ -80,6 +83,7 @@ impl Android {
             bar: OnceCell::new(),
             confirmation: None,
             avd: Default::default(),
+            debug: Default::default(),
             mirror: Default::default(),
             serial: selection.as_ref().and_then(|s| s.0.clone()),
             apk: selection.and_then(|s| s.1),
@@ -124,6 +128,42 @@ impl Android {
 }
 
 impl WorkspaceView {
+    fn android_source(&self, cx: &App) -> Result<agm_mobile::source::Location, String> {
+        let project = self.android_project().ok_or("Selecciona un proyecto")?;
+        let v = self
+            .viewers
+            .get(&project.session)
+            .ok_or("Abre un archivo .java o .kt en el editor")?
+            .read(cx);
+        if !v.shows(&project.root, v.path()) {
+            return Err("El archivo pertenece a otro entorno".into());
+        }
+        v.android_location()
+    }
+
+    fn android_goto(&mut self, path: &str, line: u32, cx: &mut Context<Self>) {
+        let Some(p) = self.android_project() else {
+            return;
+        };
+        if self
+            .android
+            .panel
+            .as_ref()
+            .and_then(|x| x.project.as_deref())
+            != Some(&p)
+        {
+            return;
+        }
+        self.open_file(path.to_string(), cx);
+        if let Some(view) = self.viewers.get(&p.session) {
+            view.update(cx, |v, cx| {
+                if v.shows(&p.root, path) {
+                    v.goto(line, 1, cx)
+                }
+            });
+        }
+    }
+
     fn android_project(&self) -> Option<Project> {
         if self.special() {
             return None;
@@ -223,6 +263,7 @@ impl WorkspaceView {
                 [
                     (Page::Run, "Ejecutar"),
                     (Page::Devices, "Emuladores"),
+                    (Page::Debug, "Depurar"),
                     (Page::Environment, "Entorno"),
                 ]
                 .into_iter()
@@ -244,6 +285,7 @@ impl WorkspaceView {
                             this.release_screen(cx);
                             if let Some(p) = this.android.panel.as_mut() {
                                 p.avd = Default::default();
+                                p.debug = Default::default();
                                 p.page = page;
                                 p.scroll.set_offset(Default::default());
                             }
@@ -323,6 +365,7 @@ impl WorkspaceView {
                             .child(th::text(div(), t.text.md).child("Perfiles virtuales (AVD)"))
                             .child(self.avd_list(report, p, cx))
                             .child(self.avd_view(report, p, cx)),
+                        Page::Debug => content.child(self.debug_view(cx)),
                         Page::Environment => content.child(report_view(
                             report,
                             wide,

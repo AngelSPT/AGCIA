@@ -189,3 +189,10 @@ fn capture_cancels_own_process_and_bounds_silent_or_flooding_tools() {
     .unwrap_err()
     .contains("disconnected"));
 }
+
+#[test]
+fn logcat_preserves_a_bounded_final_snapshot() {
+    let tail = capture_log(shell("seq 1 120"), &AtomicBool::new(false), |_| {}).unwrap();
+    assert!(tail.starts_with("21\n22\n"));
+    assert!(tail.contains("119\n120\nCaptura"));
+}
