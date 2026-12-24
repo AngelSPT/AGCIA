@@ -4,6 +4,7 @@ use crate::scrollbar::scrollbar;
 use agm_proto::remote::Activity;
 use agm_theme::{StatusColor, Theme};
 use state::Qr;
+mod space;
 
 impl WorkspaceView {
     pub(in crate::tabs) fn with_remote_panel(
@@ -75,7 +76,17 @@ impl WorkspaceView {
             .flex_col()
             .gap(px(t.space.s3))
             .p(px(t.space.s4));
-        if let Some(project) = &panel.project {
+        if panel.workspace {
+            content = self.workspace_content(content, panel, qr_size, cx);
+        } else if let Some(project) = &panel.project {
+            if matches!(phase, Phase::Setup) {
+                content = content.child(button(
+                    "remote-mode",
+                    "Volver a Espacio de trabajo",
+                    Action::Mode,
+                    true,
+                ));
+            }
             let mut scope = card(t)
                 .child(section("Proyecto", t))
                 .child(value("Distribución WSL", &project.distro, t))
@@ -232,7 +243,10 @@ impl WorkspaceView {
             )));
         }
 
-        let footer = div()
+        let footer = if panel.workspace {
+            self.workspace_footer(cx)
+        } else {
+            div()
             .flex_none()
             .flex()
             .flex_col()
@@ -282,7 +296,8 @@ impl WorkspaceView {
                     "Cerrar el panel o la ventana, o cambiar de pestaña, detiene el acceso."
                 },
                 t,
-            ));
+            ))
+        };
 
         th::text(div(), t.text.base)
             .id("agcia-remote")
@@ -319,7 +334,7 @@ impl WorkspaceView {
             .child(footer)
     }
 
-    fn render_remote_setup(&self, panel: &Panel, cx: &Context<Self>) -> [Div; 3] {
+    fn phone_picker(&self, panel: &Panel, cx: &Context<Self>) -> Div {
         let t = cx.theme();
         let button =
             |id, label, action, enabled| self.remote_button(id, label, action, enabled, cx);
@@ -346,7 +361,7 @@ impl WorkspaceView {
                 .child(note(e.clone(), t).text_color(th::color(t.status.error.fg)))
                 .child(discover),
             Discovery::Loaded(network) => phones
-                .child(note("Elige un teléfono Android conectado.", t))
+                .child(note("Selecciona el Android de tu red privada.", t))
                 .children(network.phones.iter().enumerate().map(|(i, phone)| {
                     self.remote_button(
                         ("remote-phone", i),
@@ -359,6 +374,14 @@ impl WorkspaceView {
                 }))
                 .child(discover),
         };
+        phones
+    }
+
+    fn render_remote_setup(&self, panel: &Panel, cx: &Context<Self>) -> [Div; 3] {
+        let t = cx.theme();
+        let button =
+            |id, label, action, enabled| self.remote_button(id, label, action, enabled, cx);
+        let phones = self.phone_picker(panel, cx);
         let limits = panel.access.limits;
         let ready = matches!(panel.discovery, Discovery::Loaded(_)) && panel.selection.is_some();
         let permissions = card(t)

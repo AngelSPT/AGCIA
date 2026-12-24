@@ -6,6 +6,24 @@ pub type OnData = Box<dyn FnMut(&[u8]) + Send>;
 /// Callback de salida: código de salida del proceso hijo (se llama una sola vez, tras la última lectura).
 pub type OnExit = Box<dyn FnOnce(i64) + Send>;
 
+/// A remote write may start only while its network connection and short deadline remain valid.
+#[derive(Clone)]
+pub struct InputLease {
+    connection: std::sync::Weak<()>,
+    deadline: std::time::Instant,
+}
+impl InputLease {
+    pub fn new(connection: std::sync::Weak<()>, deadline: std::time::Instant) -> Self {
+        Self {
+            connection,
+            deadline,
+        }
+    }
+    pub fn valid(&self) -> bool {
+        std::time::Instant::now() < self.deadline && self.connection.upgrade().is_some()
+    }
+}
+
 pub trait PtyIo: Send + Sync {
     /// Escribe entrada (teclas) en la PTY. NO debe bloquear al llamador (story 91): puede descartar si el hijo no drena.
     fn write(&self, data: &[u8]);
@@ -17,6 +35,16 @@ pub trait PtyIo: Send + Sync {
     /// `false` rechaza el prompt sin encolarlo ni llamar a `ack`. Si se acepta, solo `ack(true)` confirma
     /// la escritura completa en la PTY. El consumo por el agente se comprueba con sus eventos de turno.
     fn try_write_prompt(&self, _data: &[u8], _ack: Box<dyn FnOnce(bool) + Send>) -> bool {
+        false
+    }
+    /// Dedicated remote block: reject unless the writer is idle; ACK only after the real write.
+    /// Implementations without this contract reject without invoking `ack`.
+    fn try_write_remote(
+        &self,
+        _data: &[u8],
+        _lease: InputLease,
+        _ack: Box<dyn FnOnce(bool) + Send>,
+    ) -> bool {
         false
     }
     /// Pegado con backpressure: BLOQUEA al llamador hasta entregar todo. Solo desde un hilo de fondo, nunca desde la UI.

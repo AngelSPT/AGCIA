@@ -1,6 +1,6 @@
 //! Único propietario de los procesos iniciados por el panel. Nunca cambia
 //! rutas persistentes ni emplea órdenes globales de limpieza de Tailscale.
-use super::{HELPER, LOST};
+use super::{HELPER, LOST, PROTOCOL};
 use agm_proto::remote::{Control, Event, Start};
 use serde_json::Value;
 use std::{
@@ -20,10 +20,13 @@ const TS_ERROR: &str =
 const SERVE_ERROR: &str = "No se pudo iniciar el HTTPS privado. Comprueba el permiso de Serve y el certificado de Tailscale.";
 const WSL_ERROR: &str = "Windows no pudo comprobar el puerto local o el nombre del PC en WSL.";
 const MAX_STATUS: u64 = 4 * 1024 * 1024;
-const MAX_LINE: u64 = 64 * 1024;
+const MAX_LINE: u64 = 512 * 1024;
 
 pub(super) trait Transport {
     fn status(&self) -> Result<Value, String>;
+    fn forget_workspace(&self, _distro: &str) -> Result<(), String> {
+        Err("No se confirmó la baja local del espacio de trabajo.".into())
+    }
     fn routes(&self) -> Result<Value, String>;
     fn helper(&self, distro: &str) -> Command;
     fn serve(&self, port: u16) -> Command;
@@ -43,6 +46,9 @@ fn tailscale() -> Command {
 }
 
 impl Transport for System {
+    fn forget_workspace(&self, distro: &str) -> Result<(), String> {
+        forget_workspace(distro)
+    }
     fn status(&self) -> Result<Value, String> {
         query(&["status", "--json"])
     }
@@ -153,9 +159,15 @@ fn query(args: &[&str]) -> Result<Value, String> {
 }
 
 pub(super) fn forget(distro: &str) -> Result<(), String> {
-    const ERROR: &str =
-        "No se confirmó la baja. Detén Remote, actualiza el ayudante de WSL y vuelve a intentarlo.";
-    let mut cmd = forget_command(distro);
+    forget_with_command(forget_command(distro))
+}
+
+pub(super) fn forget_workspace(distro: &str) -> Result<(), String> {
+    forget_with_command(forget_workspace_command(distro))
+}
+
+fn forget_with_command(mut cmd: Command) -> Result<(), String> {
+    const ERROR: &str = "No se confirmó la baja. Detén Remote y actualiza el ayudante de WSL.";
     let mut process = Process::spawn(cmd.stdin(Stdio::null()).stdout(Stdio::null()), ERROR)?;
     process.wait_success(Instant::now() + Duration::from_secs(10), ERROR)
 }
@@ -167,6 +179,17 @@ pub(super) fn forget_command(distro: &str) -> Command {
             "/bin/sh",
             "-c",
             r#"exec "$HOME/.local/bin/agm-helper" --forget-remote"#,
+        ],
+    )
+}
+
+pub(super) fn forget_workspace_command(distro: &str) -> Command {
+    crate::wsl::exec_command(
+        distro,
+        &[
+            "/bin/sh",
+            "-c",
+            r#"exec "$HOME/.local/bin/agm-helper" --forget-workspace"#,
         ],
     )
 }
@@ -241,13 +264,45 @@ pub(super) struct Children {
     route: Option<Process>,
     helper: Process,
     input: Option<ChildStdin>,
-    events: Receiver<Event>,
+    events: Receiver<Result<Event, String>>,
+}
+
+fn encode_line(msg: &impl serde::Serialize) -> Result<Vec<u8>, String> {
+    // El escritor limita la serialización antes de reservar mensajes grandes.
+    struct Bounded(Vec<u8>);
+    impl Write for Bounded {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            if bytes.len() > MAX_LINE as usize - 1 - self.0.len() {
+                return Err(std::io::Error::other("mensaje IPC demasiado grande"));
+            }
+            self.0.extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut bounded = Bounded(Vec::new());
+    serde_json::to_writer(&mut bounded, msg).map_err(|_| LOST)?;
+    let mut encoded = bounded.0;
+    encoded.push(b'\n');
+    Ok(encoded)
 }
 
 fn line(input: &mut ChildStdin, msg: &impl serde::Serialize) -> Result<(), String> {
-    let mut encoded = serde_json::to_vec(msg).map_err(|_| LOST)?;
-    encoded.push(b'\n');
-    input.write_all(&encoded).map_err(|_| LOST.into())
+    input.write_all(&encode_line(msg)?).map_err(|_| LOST.into())
+}
+
+#[cfg(test)]
+mod ipc_tests {
+    use super::*;
+
+    #[test]
+    fn ipc_limit_includes_the_newline_and_rejects_oversized_control() {
+        let exact = "x".repeat(MAX_LINE as usize - 3);
+        assert_eq!(encode_line(&exact).unwrap().len(), MAX_LINE as usize);
+        assert!(encode_line(&(exact + "x")).is_err());
+    }
 }
 impl Children {
     pub(super) fn open(mut cmd: Command, start: &Start) -> Result<Self, String> {
@@ -262,15 +317,19 @@ impl Children {
                 .take(MAX_LINE + 1)
                 .read_until(b'\n', &mut bytes)
                 .is_err()
-                || bytes.last() != Some(&b'\n')
-                || bytes.len() as u64 > MAX_LINE
+                || bytes.is_empty()
             {
                 break;
             }
+            if bytes.last() != Some(&b'\n') || bytes.len() as u64 > MAX_LINE {
+                let _ = tx.send(Err(PROTOCOL.into()));
+                break;
+            }
             let Ok(event) = serde_json::from_slice::<Event>(&bytes) else {
+                let _ = tx.send(Err(PROTOCOL.into()));
                 break;
             };
-            if tx.send(event).is_err() {
+            if tx.send(Ok(event)).is_err() {
                 break;
             }
         });
@@ -305,8 +364,8 @@ impl Children {
         Ok(())
     }
     pub(super) fn next(&self) -> Result<Option<Event>, String> {
-        match self.events.recv_timeout(Duration::from_millis(80)) {
-            Ok(e) => Ok(Some(e)),
+        match self.events.recv_timeout(Duration::from_millis(20)) {
+            Ok(e) => e.map(Some),
             Err(RecvTimeoutError::Timeout) => Ok(None),
             Err(RecvTimeoutError::Disconnected) => {
                 Err(if self.route.is_none() { HELPER } else { LOST }.into())
@@ -398,11 +457,13 @@ mod windows_tests {
             decide: false,
             share_answer: false,
             remember_peer: None,
+            workspace: None,
         };
         let mut children = Children::open(cmd, &start).unwrap();
         let Event::Ready { port } = children
             .events
             .recv_timeout(Duration::from_secs(12))
+            .unwrap()
             .unwrap()
         else {
             panic!("El ayudante no está listo");
@@ -413,7 +474,7 @@ mod windows_tests {
         children.send(&Control::Invite).unwrap();
         assert!(matches!(
             children.events.recv_timeout(Duration::from_secs(3)),
-            Ok(Event::Invitation { .. })
+            Ok(Ok(Event::Invitation { .. }))
         ));
         children.input.take();
         for _ in 0..100 {

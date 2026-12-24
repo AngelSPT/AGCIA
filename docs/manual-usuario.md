@@ -386,14 +386,29 @@ Guarda y vuelve a compilar e instalar si editas el origen. La comprobación de l
 
 ### Vista previa de Jetpack Compose
 
-1. Genera la APK debug del módulo, pulsa **Actualizar** y selecciona la variante y una serie de emulador en **Ejecutar**. El proyecto debe incluir `androidx.compose.ui:ui-tooling` en la configuración de depuración y su [PreviewActivity de AndroidX](https://github.com/androidx/androidx/blob/androidx-main/compose/ui/ui-tooling/src/androidMain/kotlin/androidx/compose/ui/tooling/PreviewActivity.android.kt) en el manifiesto combinado.
+1. Genera la APK debug del módulo, pulsa **Actualizar** y selecciona la variante y una serie de emulador en **Ejecutar**. El proyecto debe incluir `androidx.compose.ui:ui-tooling` en la configuración de depuración y su `PreviewActivity` de AndroidX en el manifiesto combinado.
 2. En **Compose** descubre las funciones del módulo. Usa funciones Kotlin de nivel superior, sin argumentos, con `@Preview` y `@Composable`. Si usas proveedores de parámetros o funciones dentro de clases, crea una función de vista previa sin argumentos en el archivo. **Ir a fuente** abre la línea de la declaración.
 3. Guarda los cambios y confirma la compilación, instalación y reinicio de la app seleccionada en ese AVD. Se ejecuta código del proyecto. La pantalla integrada muestra lo que ocurre en el emulador, incluidos posibles errores. Usa Logcat si la app se cierra. **Detener** cancela el trabajo en curso. Cuando la actividad esté abierta, pulsa **Atrás** para salir. Cerrar el panel detiene la captura y conserva el emulador.
 4. Cambia de función o guarda tus modificaciones y repite la compilación para actualizar. Para probar otra pantalla, idioma o tema, cambia de perfil o ajusta el emulador. Los parámetros visuales de la anotación no se aplican automáticamente al ejecutar la función en el AVD. Puedes envolver el componente en el tema que quieras probar.
 
 ## AGCIA Remote
 
-En Windows abre la pestaña del proyecto WSL y elige **Archivo → AGCIA Remote**. También puedes buscar «AGCIA Remote» en la paleta con `Ctrl+Shift+P`. Si aparece un aviso de versión, usa **Ayuda → Actualizar helper de WSL**. Mantén el panel abierto durante la sesión. Al cerrarlo, cambiar de proyecto o salir de AGCIA se retira el acceso.
+En Windows abre la pestaña del proyecto WSL y elige **Archivo → AGCIA Remote**. También puedes buscar «AGCIA Remote» en la paleta con `Ctrl+Shift+P`. Actualiza el ayudante desde **Ayuda → Actualizar helper de WSL** antes de usar funciones nuevas. La ventana se inicia con el acceso desactivado. Elige un solo modo de Remote a la vez.
+
+### Espacio de trabajo del PC
+
+Requiere Desktop y ayudante de la historia 203, además de una APK compatible con el protocolo v2. Si tienes la APK piloto, elige **Usar piloto temporal de Codex** y sigue las instrucciones del apartado siguiente.
+
+1. Conecta ambos equipos a Tailscale. El PC requiere MagicDNS, HTTPS y permiso para Serve. Si Serve ya tiene rutas, AGCIA conserva esa configuración y cancela el inicio. Pulsa **Buscar Android** y selecciona tu teléfono. El proyecto actual determina la distribución de WSL donde se guarda el vínculo.
+2. Revisarás todas las pestañas de proyectos de la ventana, incluidas las que abras más adelante. Habilita solo lo que necesites. Puedes permitir explorar y leer archivos de texto, abrir recientes y favoritos, consultar pantallas de terminal y escribir en ellas. **Escribir permite ejecutar comandos con tus privilegios**, incluso fuera del proyecto. La lectura puede revelar información confidencial. Usa una carpeta de prueba para empezar.
+3. Si quieres que Desktop reintente tras un corte de red del PC, marca **Reintentar si el PC pierde Tailscale**. Pulsa **Activar acceso privado**. Para la primera conexión, pulsa **Generar QR de un solo uso** y escanéalo en la app. El QR dura un minuto. Confirma en el móvil, compara las dos huellas, la solicitud y los permisos, marca la comprobación y pulsa **Autorizar vínculo**. Si algo difiere, rechaza la petición.
+4. Pulsa **Cerrar** para seguir trabajando. La banda de Remote indica el estado y permite volver a administrar el acceso desde cualquier pestaña. El móvil consulta el contenido guardado de los archivos y muestra las terminales existentes, incluida la pantalla de Codex. Al abrir un favorito se usa el flujo normal del PC.
+5. Si desactivas Tailscale en el teléfono, vuelve a encenderlo y abre la app. Con Desktop activo se verifica de nuevo la identidad sin pedir otro QR. Al perder la conexión, revisa la pantalla antes de repetir cualquier comando sin acuse. Una ejecución ya iniciada puede continuar en el PC.
+6. **Pausar** o salir de Desktop conserva el vínculo sin vencimiento. Para volver a servir tras una pausa o un reinicio, elige la misma distribución, el mismo teléfono y los permisos originales y activa el acceso privado. Para retirar el alta, utiliza **Revocar** o **Revocar vínculo guardado** con el servicio apagado. Comprueba la distribución antes de confirmar. Para cambiar de teléfono o ampliar permisos, revoca y vuelve a emparejar.
+
+### Piloto temporal de Codex
+
+Selecciona **Usar piloto temporal de Codex** al final de la configuración de Remote. Mantén el panel abierto durante la sesión. Al cerrarlo, cambiar de proyecto o salir de AGCIA se retira el acceso.
 
 1. Conecta Windows y el teléfono Android a la misma red de Tailscale. El PC necesita MagicDNS, HTTPS y permiso para usar Serve. Si Serve ya tiene rutas, el panel conserva su configuración y no inicia otra.
 2. Pulsa **Buscar Android**, elige el teléfono y comprueba la carpeta. La lectura es el permiso inicial. Habilita **Envío de instrucciones** y **Decisiones de Codex** solo si los necesitas. Con el envío activo puedes marcar **Compartir respuesta final de Codex**. Es opcional y permite que el teléfono lea el último resultado del hilo temporal, que podría contener información privada. Las acciones requieren Codex CLI 0.180.0 en `~/.local/bin/codex` dentro de esa distribución. Empieza con una carpeta de prueba sin información privada.

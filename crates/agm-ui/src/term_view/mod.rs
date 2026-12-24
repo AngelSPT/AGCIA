@@ -6,6 +6,7 @@
 //!   entrega por canal. La salida de la PTY despierta a la UI por el camino de GPUI (tarea en primer plano + `cx.notify()`);
 //!   no hay `RedrawWindow`/`InvalidateRect` propios (parche vsync S21).
 //! - Pintado por filas sucias: `Term::damage()` indica qué filas cambiaron; solo esas se reconstruyen (runs de texto y fondos).
+mod workspace;
 use self::bar::HELD_MAX;
 #[cfg(feature = "test-hooks")]
 use self::bench::{Probe, Tput};
@@ -197,6 +198,7 @@ struct Layout {
 }
 
 pub struct TermView {
+    workspace_generation: u64,
     /// Puerta de entrada de la ventana (story 19): cerrada con un modal abierto, el texto/IME no llega a la PTY.
     gate: InputGate,
     /// Cancelación del modo copia de tmux por el core (story 19); ver `TermConfig::cancel_copy`.
@@ -479,6 +481,7 @@ impl TermView {
             held: RefCell::new(Vec::new()),
             leaving_copy: Cell::new(false),
             client_exited: false,
+            workspace_generation: 0,
             content_logged: false,
             sync_timer: None,
             #[cfg(feature = "test-hooks")]
@@ -510,6 +513,7 @@ impl TermView {
         self.clear_codex_approval(cx);
         self.clear_codex_turn(cx);
         self.nonce = nonce;
+        self.workspace_generation = self.workspace_generation.wrapping_add(1);
         self.resume_attempt = resume.then_some(true);
         self.watch.begin_respawn();
         self.ended = None;
@@ -968,6 +972,7 @@ impl TermView {
             }
             Msg::Opened(Ok(s)) => {
                 self.log(format!("pty: abierta a {:.1} ms de main", self.ms()));
+                self.workspace_generation = self.workspace_generation.wrapping_add(1);
                 *self.slot.lock_ok() = Some(s);
                 self.status.lock_ok().clear();
                 // Story 52: reenganche tras morir el cliente: la banda de «Sesión terminada» ya no vale.

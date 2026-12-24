@@ -25,7 +25,7 @@ pub(super) struct Qr {
 }
 
 impl Qr {
-    fn from_rows(rows: &[String]) -> Option<Self> {
+    pub(super) fn from_rows(rows: &[String]) -> Option<Self> {
         let side = rows.len();
         // QR modelo 2 (177 módulos como máximo), incluido el borde blanco de cuatro módulos.
         if !(29..=185).contains(&side) || !(side - 29).is_multiple_of(4) {

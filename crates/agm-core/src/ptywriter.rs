@@ -38,6 +38,7 @@ enum Kind {
     Key,
     Paste,
     Prompt(Box<dyn FnOnce(bool) + Send>),
+    Remote(crate::pty::InputLease, Box<dyn FnOnce(bool) + Send>),
 }
 
 #[derive(Default)]
@@ -46,6 +47,7 @@ struct State {
     key_bytes: usize,
     paste_bytes: usize,
     closed: bool,
+    writing: bool,
     dropped: u64,
 }
 
@@ -105,6 +107,30 @@ impl WriteQueue {
         !d.is_empty() && self.try_push_block(Kind::Prompt(ack), d)
     }
 
+    /// Remote input never waits behind another block or an active OS write.
+    pub fn try_push_remote(
+        &self,
+        d: &[u8],
+        lease: crate::pty::InputLease,
+        ack: Box<dyn FnOnce(bool) + Send>,
+    ) -> bool {
+        let mut state = self.st.lock_ok();
+        if state.closed
+            || state.writing
+            || !state.q.is_empty()
+            || d.is_empty()
+            || d.len() > 4096
+            || !lease.valid()
+        {
+            return false;
+        }
+        state.paste_bytes += d.len();
+        state.q.push_back((Kind::Remote(lease, ack), d.to_vec()));
+        drop(state);
+        self.data.notify_one();
+        true
+    }
+
     fn try_push_block(&self, kind: Kind, d: &[u8]) -> bool {
         let mut s = self.st.lock_ok();
         if s.closed || s.paste_bytes + d.len() > PASTE_CAP {
@@ -148,7 +174,7 @@ impl WriteQueue {
         self.space.notify_all();
         // Un callback puede consultar esta misma cola. Nunca se invoca bajo el mutex.
         for (kind, _) in pending {
-            if let Kind::Prompt(ack) = kind {
+            if let Kind::Prompt(ack) | Kind::Remote(_, ack) = kind {
                 ack(false);
             }
         }
@@ -169,8 +195,9 @@ impl WriteQueue {
                 // los bytes se descuentan AL SACAR de la cola, aunque el `write_all` posterior se bloquee
                 match k {
                     Kind::Key => s.key_bytes -= b.len(),
-                    Kind::Paste | Kind::Prompt(_) => s.paste_bytes -= b.len(),
+                    Kind::Paste | Kind::Prompt(_) | Kind::Remote(_, _) => s.paste_bytes -= b.len(),
                 }
+                s.writing = true;
                 drop(s);
                 self.space.notify_all();
                 return Some((k, b));
@@ -186,14 +213,40 @@ impl WriteQueue {
             .name("pty-writer".into())
             .spawn(move || {
                 while let Some((kind, b)) = q.pop() {
-                    let written = w.write_all(&b).is_ok();
-                    if !written {
+                    let mut io_failed = false;
+                    let written = if let Kind::Remote(lease, _) = &kind {
+                        let mut remaining = b.as_slice();
+                        while !remaining.is_empty() && lease.valid() && !q.is_closed() {
+                            match w.write(remaining) {
+                                Ok(0) => {
+                                    io_failed = true;
+                                    break;
+                                }
+                                Ok(n) => remaining = &remaining[n..],
+                                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {
+                                    continue
+                                }
+                                Err(_) => {
+                                    io_failed = true;
+                                    break;
+                                }
+                            }
+                        }
+                        remaining.is_empty() && lease.valid() && !q.is_closed()
+                    } else {
+                        let written = w.write_all(&b).is_ok();
+                        io_failed = !written;
+                        written
+                    };
+                    q.st.lock_ok().writing = false;
+                    // Cancellation of remote input does not close a healthy local terminal.
+                    if io_failed {
                         q.close();
                     }
-                    if let Kind::Prompt(ack) = kind {
+                    if let Kind::Prompt(ack) | Kind::Remote(_, ack) = kind {
                         ack(written && !q.is_closed());
                     }
-                    if !written {
+                    if io_failed {
                         break;
                     }
                 }
@@ -247,6 +300,135 @@ mod tests {
             open,
             got,
         )
+    }
+
+    struct Recording(Arc<Mutex<Vec<u8>>>);
+    impl Write for Recording {
+        fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+            self.0.lock_ok().extend_from_slice(data);
+            Ok(data.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    fn lease(connection: &Arc<()>) -> crate::pty::InputLease {
+        crate::pty::InputLease::new(
+            Arc::downgrade(connection),
+            Instant::now() + Duration::from_millis(500),
+        )
+    }
+    #[test]
+    fn remote_ack_requires_actual_write_and_disconnected_pending_input_is_discarded() {
+        for disconnect in [false, true] {
+            let queue = WriteQueue::new(|_| {});
+            let connection = Arc::new(());
+            let got = Arc::new(Mutex::new(Vec::new()));
+            let (tx, rx) = std::sync::mpsc::channel();
+            assert!(queue.try_push_remote(
+                b"hello\r",
+                lease(&connection),
+                Box::new(move |ok| tx.send(ok).unwrap())
+            ));
+            assert!(rx.try_recv().is_err());
+            if disconnect {
+                drop(connection);
+            }
+            queue.spawn_writer(Recording(got.clone()));
+            assert_eq!(
+                rx.recv_timeout(Duration::from_secs(2)).unwrap(),
+                !disconnect
+            );
+            assert_eq!(
+                &*got.lock_ok(),
+                if disconnect {
+                    b"".as_slice()
+                } else {
+                    b"hello\r".as_slice()
+                }
+            );
+            assert!(!queue.is_closed());
+            queue.close();
+        }
+    }
+    #[test]
+    fn remote_rejects_queued_and_inflight_blocks_without_ack() {
+        let queue = WriteQueue::new(|_| {});
+        let connection = Arc::new(());
+        assert!(queue.push_key(b"local"));
+        assert!(!queue.try_push_remote(
+            b"remote",
+            lease(&connection),
+            Box::new(|_| panic!("queued"))
+        ));
+        let (writer, open, got) = gate();
+        queue.spawn_writer(writer);
+        let end = Instant::now() + Duration::from_secs(2);
+        while !queue.st.lock_ok().writing && Instant::now() < end {
+            std::thread::yield_now();
+        }
+        assert!(queue.st.lock_ok().writing);
+        assert!(!queue.try_push_remote(
+            b"remote",
+            lease(&connection),
+            Box::new(|_| panic!("inflight"))
+        ));
+        open.store(true, Ordering::Release);
+        while got.lock_ok().len() < 5 && Instant::now() < end {
+            std::thread::yield_now();
+        }
+        assert_eq!(&*got.lock_ok(), b"local");
+        queue.close();
+    }
+    #[test]
+    fn remote_expiry_is_checked_at_admission_and_immediately_before_write() {
+        let queue = WriteQueue::new(|_| {});
+        let connection = Arc::new(());
+        let expired = crate::pty::InputLease::new(
+            Arc::downgrade(&connection),
+            Instant::now() - Duration::from_millis(1),
+        );
+        assert!(!queue.try_push_remote(b"old", expired, Box::new(|_| panic!("expired"))));
+        let deadline = Instant::now() + Duration::from_millis(100);
+        let guard = crate::pty::InputLease::new(Arc::downgrade(&connection), deadline);
+        let (tx, rx) = std::sync::mpsc::channel();
+        assert!(queue.try_push_remote(b"old", guard, Box::new(move |ok| tx.send(ok).unwrap())));
+        std::thread::sleep(Duration::from_millis(120));
+        let got = Arc::new(Mutex::new(Vec::new()));
+        queue.spawn_writer(Recording(got.clone()));
+        assert!(!rx.recv_timeout(Duration::from_secs(2)).unwrap());
+        assert!(got.lock_ok().is_empty());
+        queue.close();
+    }
+    #[test]
+    fn remote_partial_write_rechecks_connection_before_remaining_bytes() {
+        struct Disconnect {
+            connection: Option<Arc<()>>,
+            got: Arc<Mutex<Vec<u8>>>,
+        }
+        impl Write for Disconnect {
+            fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+                self.got.lock_ok().push(data[0]);
+                self.connection.take();
+                Ok(1)
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let queue = WriteQueue::new(|_| {});
+        let connection = Arc::new(());
+        let guard = lease(&connection);
+        let got = Arc::new(Mutex::new(Vec::new()));
+        let (tx, rx) = std::sync::mpsc::channel();
+        assert!(queue.try_push_remote(b"abc", guard, Box::new(move |ok| tx.send(ok).unwrap())));
+        queue.spawn_writer(Disconnect {
+            connection: Some(connection),
+            got: got.clone(),
+        });
+        assert!(!rx.recv_timeout(Duration::from_secs(2)).unwrap());
+        assert_eq!(&*got.lock_ok(), b"a");
+        queue.close();
     }
 
     #[test]

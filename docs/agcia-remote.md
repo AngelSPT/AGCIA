@@ -1,6 +1,16 @@
 # AGCIA Remote · Desktop y Mobile
 
+## Espacio de trabajo 203
+
+En **Archivo → AGCIA Remote** aparece primero el modo para compartir todos los proyectos de la ventana. Consulta el [recorrido de Desktop](manual-usuario.md#espacio-de-trabajo-del-pc) y el [encargo y protocolo de la APK](../AGCIA-REMOTE-ANDROID-203.md). La APK piloto necesita usar el botón del modo anterior.
+
+El modo v2 requiere el ayudante actualizado. La identidad y el único teléfono inscrito de ese usuario residen en `~/.agcia-workspace` en WSL. El registro está ligado al origen HTTPS y al par seleccionado de Tailscale. No copies ni sincronices esa carpeta. Los archivos y terminales se consultan en la ventana en ejecución. Una ventana cerrada deja de admitir consultas. Una inscripción se mantiene hasta revocarla. Se puede efectuar una baja local desde el panel con el servicio detenido y el teléfono sin red.
+
+Para validar en laboratorio, ejecuta `cargo build --offline --locked -p agm-helper` y `python3 -B scripts/check_remote_workspace.py` en WSL con las dependencias de prueba de Remote, incluidas cryptography, Pillow y zxing-cpp. Se usan el auxiliar real, una carpeta personal temporal y dos extremos de prueba en loopback. El script decodifica el QR, comprueba las firmas e intercambia mensajes con una interfaz simulada. Las pruebas Rust de la interfaz verifican por separado el acceso a archivos y a una PTY simulada. El ensayo con Android y Tailscale se realiza después de desarrollar la APK.
+
 ## Emparejar desde Desktop
+
+Los apartados siguientes corresponden al piloto temporal v1. Elige **Usar piloto temporal de Codex** en el panel.
 
 Con una carpeta de WSL activa, abre **Archivo → AGCIA Remote** o busca el mismo nombre en la paleta de comandos. El [manual del panel](manual-usuario.md#agcia-remote) detalla el emparejamiento. Actualiza el ayudante de la distribución con **Ayuda → Actualizar helper de WSL** al pasar de una versión sin Remote. La aplicación Android piloto se distribuye por separado.
 

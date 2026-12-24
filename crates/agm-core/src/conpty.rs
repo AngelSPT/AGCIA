@@ -115,6 +115,14 @@ impl PtyIo for ConPty {
     fn try_write_prompt(&self, data: &[u8], ack: Box<dyn FnOnce(bool) + Send>) -> bool {
         self.exit_code().is_none() && self.writer.try_push_prompt(data, ack)
     }
+    fn try_write_remote(
+        &self,
+        data: &[u8],
+        lease: crate::pty::InputLease,
+        ack: Box<dyn FnOnce(bool) + Send>,
+    ) -> bool {
+        self.exit_code().is_none() && self.writer.try_push_remote(data, lease, ack)
+    }
     fn write_paste(&self, d: &[u8]) {
         self.writer.push_paste(d);
     }

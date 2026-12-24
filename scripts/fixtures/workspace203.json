@@ -1,0 +1,74 @@
+{
+  "/v2/enroll": {
+    "fields": [
+      "https://pc-prueba.red-prueba.ts.net",
+      "BARsJsMkOKysN6BcakmBEuMM3qMtm4d_KZXUn4uTY3YiDjT3neP1U36U7Vvrt3yUzhnNCYHFMoOKei7N9zoARl8",
+      "EX003YhYfHDfDxUs-C6kvoDfMMbEw0s1J5iXXYh_asE",
+      "BIQ7HwYLelXCvv48bbwlMGU7emyI4RjWw5X3Pzl1OHLMZwwkFr8OVP_p40nmsnbMt1DNcV6Z0HUTCI00L1j1P1o",
+      "Teléfono de prueba",
+      "1111"
+    ],
+    "signed_bytes": "QUdDSUEtV09SS1NQQUNFLTIKUE9TVAovdjIvZW5yb2xsClsiaHR0cHM6Ly9wYy1wcnVlYmEucmVkLXBydWViYS50cy5uZXQiLCJCQVJzSnNNa09LeXNONkJjYWttQkV1TU0zcU10bTRkX0taWFVuNHVUWTNZaURqVDNuZVAxVTM2VTdWdnJ0M3lVemhuTkNZSEZNb09LZWk3Tjl6b0FSbDgiLCJFWDAwM1loWWZIRGZEeFVzLUM2a3ZvRGZNTWJFdzBzMUo1aVhYWWhfYXNFIiwiQklRN0h3WUxlbFhDdnY0OGJid2xNR1U3ZW15STRSald3NVgzUHpsMU9ITE1ad3drRnI4T1ZQX3A0MG5tc25iTXQxRE5jVjZaMEhVVENJMDBMMWoxUDFvIiwiVGVsw6lmb25vIGRlIHBydWViYSIsIjExMTEiXQ",
+    "signature": "MEUCIH8uMfU0e4yBpnH3U3gMoYrVUdSkOL6jjmy3KyuYCbU_AiEAqYo8fNJnymZJlfBdeURl5kuYsbG58hFWc5F7laxofNQ"
+  },
+  "qr": {
+    "v": 2,
+    "origin": "https://pc-prueba.red-prueba.ts.net",
+    "path": "/v2",
+    "server_key": "BARsJsMkOKysN6BcakmBEuMM3qMtm4d_KZXUn4uTY3YiDjT3neP1U36U7Vvrt3yUzhnNCYHFMoOKei7N9zoARl8",
+    "server": "TetgCwAlGMz8AH0KGYnmN97np_lzvR0dkZKsNODsjRc",
+    "invitation": "EX003YhYfHDfDxUs-C6kvoDfMMbEw0s1J5iXXYh_asE",
+    "expires_ms": 1798073331180,
+    "permissions": {
+      "files": true,
+      "open": true,
+      "screen": true,
+      "input": true
+    }
+  },
+  "mobile_key": "BIQ7HwYLelXCvv48bbwlMGU7emyI4RjWw5X3Pzl1OHLMZwwkFr8OVP_p40nmsnbMt1DNcV6Z0HUTCI00L1j1P1o",
+  "/v2/challenge": {
+    "fields": [
+      "https://pc-prueba.red-prueba.ts.net",
+      "BARsJsMkOKysN6BcakmBEuMM3qMtm4d_KZXUn4uTY3YiDjT3neP1U36U7Vvrt3yUzhnNCYHFMoOKei7N9zoARl8",
+      "BIQ7HwYLelXCvv48bbwlMGU7emyI4RjWw5X3Pzl1OHLMZwwkFr8OVP_p40nmsnbMt1DNcV6Z0HUTCI00L1j1P1o",
+      "48PKBaaPvQddVFGicFb0pZooVbd1A3wN3ai8mdIWTDk",
+      "1111"
+    ],
+    "signed_bytes": "QUdDSUEtV09SS1NQQUNFLTIKUE9TVAovdjIvY2hhbGxlbmdlClsiaHR0cHM6Ly9wYy1wcnVlYmEucmVkLXBydWViYS50cy5uZXQiLCJCQVJzSnNNa09LeXNONkJjYWttQkV1TU0zcU10bTRkX0taWFVuNHVUWTNZaURqVDNuZVAxVTM2VTdWdnJ0M3lVemhuTkNZSEZNb09LZWk3Tjl6b0FSbDgiLCJCSVE3SHdZTGVsWEN2djQ4YmJ3bE1HVTdlbXlJNFJqV3c1WDNQemwxT0hMTVp3d2tGcjhPVlBfcDQwbm1zbmJNdDFETmNWNlowSFVUQ0kwMEwxajFQMW8iLCI0OFBLQmFhUHZRZGRWRkdpY0ZiMHBab29WYmQxQTN3TjNhaThtZElXVERrIiwiMTExMSJd",
+    "signature": "MEUCIQCNZfw1pPVoCUf9d8VLkHFBIBHxaqY7QRX9Hzb_HIX1zgIgI0KEEEAeEoZ0k_kCEiGVLRyuRK9PbtZajKNjMahL2ys"
+  },
+  "/v2/session": {
+    "fields": [
+      "https://pc-prueba.red-prueba.ts.net",
+      "BARsJsMkOKysN6BcakmBEuMM3qMtm4d_KZXUn4uTY3YiDjT3neP1U36U7Vvrt3yUzhnNCYHFMoOKei7N9zoARl8",
+      "BIQ7HwYLelXCvv48bbwlMGU7emyI4RjWw5X3Pzl1OHLMZwwkFr8OVP_p40nmsnbMt1DNcV6Z0HUTCI00L1j1P1o",
+      "48PKBaaPvQddVFGicFb0pZooVbd1A3wN3ai8mdIWTDk",
+      "1111"
+    ],
+    "signed_bytes": "QUdDSUEtV09SS1NQQUNFLTIKUE9TVAovdjIvc2Vzc2lvbgpbImh0dHBzOi8vcGMtcHJ1ZWJhLnJlZC1wcnVlYmEudHMubmV0IiwiQkFSc0pzTWtPS3lzTjZCY2FrbUJFdU1NM3FNdG00ZF9LWlhVbjR1VFkzWWlEalQzbmVQMVUzNlU3VnZydDN5VXpobk5DWUhGTW9PS2VpN045em9BUmw4IiwiQklRN0h3WUxlbFhDdnY0OGJid2xNR1U3ZW15STRSald3NVgzUHpsMU9ITE1ad3drRnI4T1ZQX3A0MG5tc25iTXQxRE5jVjZaMEhVVENJMDBMMWoxUDFvIiwiNDhQS0JhYVB2UWRkVkZHaWNGYjBwWm9vVmJkMUEzd04zYWk4bWRJV1REayIsIjExMTEiXQ",
+    "signature": "MEUCIQCSymwcLCygAbfM5FEN_qWu5mTRhPMj7FUhkCGucGnFnQIgf4Xq0zpVJL8FWTfMd2Xl-sCkl6zq6gsv0veGYsi4hto"
+  },
+  "/v2/consent": {
+    "fields": [
+      "https://pc-prueba.red-prueba.ts.net",
+      "BARsJsMkOKysN6BcakmBEuMM3qMtm4d_KZXUn4uTY3YiDjT3neP1U36U7Vvrt3yUzhnNCYHFMoOKei7N9zoARl8",
+      "BIQ7HwYLelXCvv48bbwlMGU7emyI4RjWw5X3Pzl1OHLMZwwkFr8OVP_p40nmsnbMt1DNcV6Z0HUTCI00L1j1P1o",
+      "48PKBaaPvQddVFGicFb0pZooVbd1A3wN3ai8mdIWTDk",
+      "Z_BXGWT90bu5-QPN4IkVZpjzNI6WDVTWVffdC-kty28",
+      "1111"
+    ],
+    "signed_bytes": "QUdDSUEtV09SS1NQQUNFLTIKUE9TVAovdjIvY29uc2VudApbImh0dHBzOi8vcGMtcHJ1ZWJhLnJlZC1wcnVlYmEudHMubmV0IiwiQkFSc0pzTWtPS3lzTjZCY2FrbUJFdU1NM3FNdG00ZF9LWlhVbjR1VFkzWWlEalQzbmVQMVUzNlU3VnZydDN5VXpobk5DWUhGTW9PS2VpN045em9BUmw4IiwiQklRN0h3WUxlbFhDdnY0OGJid2xNR1U3ZW15STRSald3NVgzUHpsMU9ITE1ad3drRnI4T1ZQX3A0MG5tc25iTXQxRE5jVjZaMEhVVENJMDBMMWoxUDFvIiwiNDhQS0JhYVB2UWRkVkZHaWNGYjBwWm9vVmJkMUEzd04zYWk4bWRJV1REayIsIlpfQlhHV1Q5MGJ1NS1RUE40SWtWWnBqek5JNldEVlRXVmZmZEMta3R5MjgiLCIxMTExIl0",
+    "signature": "MEYCIQC9ivFFs5W8ARTElEQax6NJXYsy2GPIxYuyCWQlK4FDygIhAN0rHEhB3KsApBm4yiOw7WbM3rzR8mj5hFSqHH14-k70"
+  },
+  "/v2/rpc": {
+    "fields": [
+      "https://pc-prueba.red-prueba.ts.net",
+      "Z_BXGWT90bu5-QPN4IkVZpjzNI6WDVTWVffdC-kty28",
+      "q61YKkDraE4CGtmLIJs0ci-rllIrt2FrmIrTz-PeiGA",
+      "eyJvcCI6InByb2plY3RzLmxpc3QifQ"
+    ],
+    "signed_bytes": "QUdDSUEtV09SS1NQQUNFLTIKUE9TVAovdjIvcnBjClsiaHR0cHM6Ly9wYy1wcnVlYmEucmVkLXBydWViYS50cy5uZXQiLCJaX0JYR1dUOTBidTUtUVBONElrVlpwanpOSTZXRFZUV1ZmZmRDLWt0eTI4IiwicTYxWUtrRHJhRTRDR3RtTElKczBjaS1ybGxJcnQyRnJtSXJUei1QZWlHQSIsImV5SnZjQ0k2SW5CeWIycGxZM1J6TG14cGMzUWlmUSJd",
+    "signature": "MEQCIHS1cSRNqZySVHOO4WrW3Tm9Qk7m9-brdcU91XPgeUv9AiA-KrSsKatygwV6_5HzTHRXu7Tr6yd1sDkSsU3ZDmOKQw"
+  }
+}

@@ -203,6 +203,7 @@ fn run_lab(
         decide: false,
         share_answer: false,
         remember_peer: consent.then(|| phone.id.clone()),
+        workspace: None,
     };
     let (commands, inbox) = mpsc::sync_channel(2);
     let (out, events) = mpsc::sync_channel(4);
@@ -210,6 +211,8 @@ fn run_lab(
         inbox,
         out,
         cancel: Arc::new(AtomicBool::new(false)),
+        revoking: AtomicBool::new(false),
+        established: AtomicBool::new(false),
     };
     if resume {
         commands.send(Control::Resume).unwrap();
@@ -286,4 +289,241 @@ fn exclusive_until_cleanup_finishes() {
     assert!(Lease::acquire().is_err());
     drop(first);
     assert!(Lease::acquire().is_ok());
+}
+
+#[test]
+fn workspace_discovery_includes_known_offline_android_without_changing_pilot() {
+    let mut data = status();
+    data["Peer"]["peer"]["Online"] = json!(false);
+    assert!(parse_network(&data).is_err());
+    assert_eq!(
+        parse_workspace_network(&data, true).unwrap().phones.len(),
+        1
+    );
+    data["Peer"]["peer"]["Expired"] = json!(true);
+    assert!(parse_workspace_network(&data, true).is_err());
+    let cmd = transport::forget_workspace_command("Ubuntu");
+    assert_eq!(
+        cmd.get_args().last().unwrap(),
+        r#"exec "$HOME/.local/bin/agm-helper" --forget-workspace"#
+    );
+    assert!(forget_workspace("--help").is_err());
+}
+
+#[test]
+fn workspace_permissions_may_shrink_but_never_expand() {
+    let maximum = Permissions {
+        files: true,
+        screen: true,
+        ..Permissions::default()
+    };
+    assert!(subset(Permissions::default(), maximum));
+    assert!(subset(maximum, maximum));
+    assert!(!subset(
+        Permissions {
+            input: true,
+            ..maximum
+        },
+        maximum
+    ));
+    assert!(!subset(
+        Permissions {
+            open: true,
+            ..maximum
+        },
+        maximum
+    ));
+}
+
+#[cfg(unix)]
+struct WorkspaceLab {
+    checks: std::sync::atomic::AtomicUsize,
+    launches: std::sync::atomic::AtomicUsize,
+    forgotten: AtomicBool,
+    disconnect: bool,
+}
+#[cfg(unix)]
+impl Transport for WorkspaceLab {
+    fn forget_workspace(&self, _: &str) -> Result<(), String> {
+        self.forgotten.store(true, Ordering::Release);
+        Ok(())
+    }
+    fn status(&self) -> Result<Value, String> {
+        let mut value = status();
+        // Tras el corte un teléfono reasignado jamás recibe otro helper.
+        if self.disconnect && self.launches.load(Ordering::Acquire) > 0 {
+            value["Peer"]["peer"]["ID"] = json!("another-device");
+        }
+        Ok(value)
+    }
+    fn routes(&self) -> Result<Value, String> {
+        Ok(if self.checks.fetch_add(1, Ordering::AcqRel) % 3 == 2 {
+            serving()
+        } else {
+            json!({})
+        })
+    }
+    fn helper(&self, _: &str) -> Command {
+        self.launches.fetch_add(1, Ordering::AcqRel);
+        let mut cmd = agm_git::proc::command("python3");
+        cmd.args(["-I", "-u", "-c", r#"
+import json,sys
+start=json.loads(input())
+assert start['project']==''
+assert not start['submit'] and not start['decide'] and not start.get('share_answer',False)
+assert start['workspace']['peer']=='phone-1'
+assert start['workspace']['permissions']['files']
+print('{"event":"ready","port":3030}')
+assert json.loads(input())['cmd']=='resume'
+if sys.argv[1]=='cut': sys.exit(0)
+print('{"event":"workspace_state","device":"phone","server":"pc","permissions":{"files":true,"open":false,"screen":false,"input":false},"connected":false}')
+print('{"event":"workspace_request","id":"request","request":{"op":"projects.list"},"expires_ms":1000}')
+reply=json.loads(input())
+assert reply['cmd']=='workspace_reply' and reply['id']=='request'
+assert json.loads(input())['cmd']=='revoke'
+print('{"event":"revoked"}')
+"#, if self.disconnect { "cut" } else { "live" }]);
+        cmd
+    }
+    fn serve(&self, _: u16) -> Command {
+        let mut cmd = agm_git::proc::command("python3");
+        cmd.args(["-I", "-c", "import time;time.sleep(10)"]);
+        cmd
+    }
+    fn preflight(&self, _: &Start, _: u16, _: &AtomicBool) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+#[cfg(unix)]
+fn workspace_fixture() -> (
+    Worker,
+    SyncSender<Control>,
+    Receiver<Result<Event, String>>,
+    Phone,
+    Start,
+) {
+    let phone = parse_network(&status()).unwrap().phones.remove(0);
+    let start = Start {
+        project: String::new(),
+        origin: ORIGIN.into(),
+        ips: phone.ips.clone(),
+        submit: false,
+        decide: false,
+        share_answer: false,
+        remember_peer: None,
+        workspace: Some(WorkspaceConfig {
+            peer: phone.id.clone(),
+            permissions: Permissions {
+                files: true,
+                ..Permissions::default()
+            },
+        }),
+    };
+    let (commands, inbox) = mpsc::sync_channel(4);
+    let (out, events) = mpsc::sync_channel(16);
+    let worker = Worker {
+        out,
+        inbox,
+        cancel: Arc::new(AtomicBool::new(false)),
+        revoking: AtomicBool::new(false),
+        established: AtomicBool::new(false),
+    };
+    (worker, commands, events, phone, start)
+}
+
+#[cfg(unix)]
+#[test]
+fn workspace_resumes_state_and_relays_requests_without_inviting_or_pilot_expiration() {
+    let lab = WorkspaceLab {
+        checks: 0.into(),
+        launches: 0.into(),
+        forgotten: AtomicBool::new(false),
+        disconnect: false,
+    };
+    let (worker, commands, events, phone, start) = workspace_fixture();
+    commands
+        .send(Control::WorkspaceReply {
+            id: "request".into(),
+            response: json!({"ok":true}),
+        })
+        .unwrap();
+    commands.send(Control::Revoke).unwrap();
+    worker
+        .workspace(&lab, "Ubuntu", &phone, &start, true)
+        .unwrap();
+    assert!(matches!(events.try_recv(), Ok(Ok(Event::Ready { .. }))));
+    assert!(matches!(
+        events.try_recv(),
+        Ok(Ok(Event::WorkspaceState {
+            connected: false,
+            ..
+        }))
+    ));
+    assert!(matches!(
+        events.try_recv(),
+        Ok(Ok(Event::WorkspaceRequest { .. }))
+    ));
+    assert!(matches!(events.try_recv(), Ok(Ok(Event::Revoked))));
+    assert_eq!(lab.launches.load(Ordering::Acquire), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn workspace_loss_invalidates_channel_and_revalidates_identity_before_retry() {
+    let lab = WorkspaceLab {
+        checks: 0.into(),
+        launches: 0.into(),
+        forgotten: AtomicBool::new(false),
+        disconnect: true,
+    };
+    let (worker, _commands, events, phone, start) = workspace_fixture();
+    assert_eq!(
+        worker
+            .workspace(&lab, "Ubuntu", &phone, &start, true)
+            .unwrap_err(),
+        IDENTITY
+    );
+    assert!(matches!(events.try_recv(), Ok(Ok(Event::Ready { .. }))));
+    assert!(matches!(events.try_recv(), Ok(Ok(Event::WorkspaceRetry))));
+    assert_eq!(lab.launches.load(Ordering::Acquire), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn workspace_failed_activation_never_retries() {
+    let lab = Lab {
+        initial: status(),
+        started: AtomicBool::new(false),
+        conflict: true,
+        cancel_during_prepare: false,
+    };
+    let (worker, _commands, _events, phone, start) = workspace_fixture();
+    assert_eq!(
+        worker
+            .workspace(&lab, "Ubuntu", &phone, &start, true)
+            .unwrap_err(),
+        OCCUPIED
+    );
+    assert!(!worker.established.load(Ordering::Acquire));
+    assert!(!lab.started.load(Ordering::Acquire));
+}
+
+#[cfg(unix)]
+#[test]
+fn workspace_never_reconnects_after_revoke_even_if_helper_dies_without_ack() {
+    let lab = WorkspaceLab {
+        checks: 0.into(),
+        launches: 0.into(),
+        forgotten: AtomicBool::new(false),
+        disconnect: true,
+    };
+    let (worker, commands, _events, phone, start) = workspace_fixture();
+    commands.send(Control::Revoke).unwrap();
+    worker
+        .workspace(&lab, "Ubuntu", &phone, &start, true)
+        .unwrap();
+    assert!(lab.forgotten.load(Ordering::Acquire));
+    assert!(worker.revoking.load(Ordering::Acquire));
+    assert_eq!(lab.launches.load(Ordering::Acquire), 1);
 }

@@ -170,6 +170,16 @@ impl TermSession {
         self.pty.try_write_prompt(data, ack)
     }
 
+    pub fn try_write_remote(
+        &self,
+        data: &[u8],
+        lease: crate::pty::InputLease,
+        ack: Box<dyn FnOnce(bool) + Send>,
+    ) -> bool {
+        self.mark_write();
+        self.pty.try_write_remote(data, lease, ack)
+    }
+
     /// Instante del último trozo de salida ya parseado (para medir latencia eco -> pantalla).
     pub fn last_output_at(&self) -> Option<Instant> {
         match self.shared.last_data.load(Ordering::Acquire) {

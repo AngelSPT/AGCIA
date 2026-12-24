@@ -6,6 +6,8 @@ use std::net::IpAddr;
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Start {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<WorkspaceConfig>,
     pub project: String,
     pub origin: String,
     pub ips: Vec<IpAddr>,
@@ -22,9 +24,18 @@ pub struct Start {
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "cmd", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Control {
+    WorkspaceValidate {
+        id: String,
+    },
+    WorkspaceReply {
+        id: String,
+        response: serde_json::Value,
+    },
     Invite,
     Resume,
-    Approve { id: String },
+    Approve {
+        id: String,
+    },
     Revoke,
     Stop,
 }
@@ -43,6 +54,24 @@ pub enum Activity {
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "event", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Event {
+    WorkspaceCheck {
+        id: String,
+    },
+    WorkspaceCancelled {
+        id: String,
+    },
+    WorkspaceRequest {
+        id: String,
+        request: serde_json::Value,
+        expires_ms: u64,
+    },
+    WorkspaceState {
+        device: String,
+        server: String,
+        permissions: Permissions,
+        connected: bool,
+    },
+    WorkspaceRetry,
     Ready {
         port: u16,
     },
@@ -80,10 +109,64 @@ pub enum Event {
     Failed,
 }
 
+/// Perfil separado del piloto. El catálogo es el único permiso implícito.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkspaceConfig {
+    pub peer: String,
+    pub permissions: Permissions,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Permissions {
+    pub files: bool,
+    pub open: bool,
+    pub screen: bool,
+    pub input: bool,
+}
+impl Permissions {
+    pub fn allows(&self, op: &str) -> bool {
+        match op {
+            "projects.list" => true,
+            "files.list" | "files.read" => self.files,
+            "project.open" => self.open,
+            "terminal.screen" => self.screen,
+            "terminal.input" => self.input && self.screen,
+            _ => false,
+        }
+    }
+
+    pub fn includes(&self, permissions: Self) -> bool {
+        (!permissions.files || self.files)
+            && (!permissions.open || self.open)
+            && (!permissions.screen || self.screen)
+            && (!permissions.input || (self.input && permissions.screen))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn acciones_desconocidas_y_escritura_sin_pantalla_quedan_cerradas() {
+        let mut p = Permissions {
+            input: true,
+            ..Default::default()
+        };
+        assert!(!p.allows("terminal.input"));
+        assert!(!p.includes(p));
+        p.screen = true;
+        assert!(p.allows("terminal.input"));
+        assert!(p.includes(Permissions::default()));
+        assert!(!p.allows("terminal.exec"));
+        assert!(!p.allows("files.read"));
+        assert!(!p.allows("project.open"));
+        assert!(p.allows("projects.list"));
+        assert!(!Permissions::default().includes(p));
+    }
 
     #[test]
     fn respuestas_solo_con_consentimiento_y_compatibles_con_el_auxiliar_196() {

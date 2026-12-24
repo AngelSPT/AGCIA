@@ -7,6 +7,18 @@ mod journal;
 mod protocol;
 mod store;
 mod tmux;
+#[cfg(target_os = "linux")]
+mod workspace;
+#[cfg(target_os = "linux")]
+mod workspace_store;
+
+pub fn forget_workspace() -> std::process::ExitCode {
+    #[cfg(target_os = "linux")]
+    if workspace_store::Store::forget().is_ok() {
+        return std::process::ExitCode::SUCCESS;
+    }
+    std::process::ExitCode::FAILURE
+}
 
 pub use desktop::desktop;
 

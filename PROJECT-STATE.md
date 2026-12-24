@@ -1,6 +1,6 @@
 # Estado del proyecto — gestor-multiproyecto
 
-**Feature activa:** v1.17 — Vista previa de Jetpack Compose (202)
+**Feature activa:** v1.17 — Espacio de trabajo remoto en Desktop (203)
 **Fase:** completado
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
@@ -215,10 +215,12 @@
 | 200 | [Emulador integrado y perfiles AVD](docs/stories/200-android-emuladores.md) | completada | FR-153 a FR-155 y NFR-21. [QA de laboratorio](docs/qa/200.md). |
 | 201 | [Depuración Android con puntos de interrupción](docs/stories/201-android-depuracion.md) | completada | FR-156 a FR-158 y NFR-22. [QA de laboratorio](docs/qa/201.md). |
 | 202 | [Vista previa de Jetpack Compose](docs/stories/202-android-compose.md) | completada | FR-159 a FR-161 y NFR-23. [QA de laboratorio](docs/qa/202.md). |
+| 203 | [Espacio de trabajo remoto en Desktop](docs/stories/203-remote-workspace.md) | completada | FR-162 a FR-165 y NFR-24. [QA de laboratorio](docs/qa/203.md). |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
 ## Supuestos tomados por las personas
+- S374 (PM). Una inscripción por usuario de WSL, vigente hasta revocación. Iniciar el servicio requiere acción local tras cerrar Desktop. El alcance de esta entrega termina en Desktop y el contrato para Mobile.
 - S373 (PM). La vista previa de funciones sin parámetros usa la configuración real del AVD. Los ajustes gráficos de la anotación no se trasladan automáticamente.
 - S372 (PM). Se requiere una APK única depurable con símbolos. La sesión de jdb observa las fuentes abiertas o con puntos mediante su fecha de modificación.
 - S371 (PM). Vista ADB limitada a tres capturas por segundo con ampliación. Las imágenes del SDK son locales y los perfiles externos se conservan.
@@ -364,6 +366,12 @@ olders.json`; tope de recientes 10.
 - Notas de consumo de cuota: —
 
 ## Última sesión
+
+- Fecha: 2026-12-23
+- Resumen — Implementado el modo v2 de Desktop con vínculo persistente revocable, QR, permisos, reconexión, catálogo, archivos y control de terminales reales. Verificados los dos protocolos en laboratorio y compilación Windows. Encargo Mobile en AGCIA-REMOTE-ANDROID-203.md. Sin instalación ni acceso real.
+- Siguiente paso — Implementar la APK v2 con los vectores del contrato y validar en equipos reales la conexión por Tailscale, el teclado y la revocación. Probar las herramientas Android en un AVD de laboratorio antes de distribuir.
+
+### Entrega 202
 
 - Fecha: 2026-12-23
 - Resumen — Descubrimiento y render de funciones Compose mediante PreviewActivity en el AVD elegido. Pasaron 57 pruebas de motor, integración con Gradle y ADB simulados, 26 de interfaz, 8 de temas, 2 de procesos y comprobación Windows. Falta validar con AVD real.

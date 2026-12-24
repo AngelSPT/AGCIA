@@ -22,6 +22,7 @@ mod helper_glue;
 mod history_glue;
 pub use diag_glue::DiagConfig;
 pub use helper_glue::HelperInstallConfig;
+mod bridge;
 mod keys;
 mod layout_glue;
 mod links_palette;
@@ -195,6 +196,8 @@ pub struct WorkspaceView {
     history: Option<history_glue::HistorySlot>,
     git_review: Option<git_review::Review>,
     android: android::Android,
+    bridge: bridge::Bridge,
+    sharing: remote::Sharing,
     remote: Option<remote::Panel>,
     /// Story 156: diálogo de valor/confirmación de la inserción de una plantilla de prompt.
     ask: Option<prompts::AskSlot>,
@@ -573,6 +576,8 @@ impl WorkspaceView {
             history: None,
             git_review: None,
             android: android::Android::default(),
+            bridge: Default::default(),
+            sharing: Default::default(),
             remote: None,
             ask: None,
             queues,

@@ -158,6 +158,7 @@ dependencies = [
  "ignore",
  "libc",
  "memchr",
+ "ring",
  "serde",
  "serde_json",
  "sha2",
@@ -240,9 +241,11 @@ dependencies = [
  "agm-theme",
  "alacritty_terminal",
  "futures",
+ "getrandom 0.3.4",
  "gpui-pre",
  "gpui-pre-platform",
  "image",
+ "serde_json",
  "windows 0.61.3",
 ]
 

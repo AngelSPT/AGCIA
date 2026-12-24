@@ -437,13 +437,23 @@ fn log_claude_version() {
 /// Calcula la huella una sola vez, fuera del arranque. `/proc/self/exe` sigue señalando
 /// al binario en ejecución aunque una actualización haya reemplazado su ruta (S283).
 fn helper_build() -> Option<[u8; 32]> {
-    use sha2::{Digest, Sha256};
+    use ring::digest::{Context, SHA256};
+    use std::io::Read;
     static BUILD: std::sync::OnceLock<Option<[u8; 32]>> = std::sync::OnceLock::new();
     *BUILD.get_or_init(|| {
         let mut exe = std::fs::File::open("/proc/self/exe").ok()?;
-        let mut hash = Sha256::new();
-        std::io::copy(&mut exe, &mut hash).ok()?;
-        Some(hash.finalize().into())
+        // El helper con Remote y símbolos de depuración también debe responder
+        // dentro del plazo de diagnóstico. Usar el backend ya enlazado por Remote.
+        let mut hash = Context::new(&SHA256);
+        let mut chunk = [0u8; 64 * 1024];
+        loop {
+            let count = exe.read(&mut chunk).ok()?;
+            if count == 0 {
+                break;
+            }
+            hash.update(&chunk[..count]);
+        }
+        hash.finish().as_ref().try_into().ok()
     })
 }
 
@@ -463,6 +473,12 @@ fn main() {
         Some(c @ ("install-hooks" | "uninstall-hooks")) => {
             std::process::exit(hooks_cli(c, &argv[1..]))
         }
+        Some("--forget-workspace") if argv.len() == 1 => {
+            if agm_remote::forget_workspace() != std::process::ExitCode::SUCCESS {
+                std::process::exit(1);
+            }
+            return;
+        }
         Some("--forget-remote") if argv.len() == 1 => {
             if agm_remote::forget_remote() != std::process::ExitCode::SUCCESS {
                 std::process::exit(1);
@@ -477,7 +493,7 @@ fn main() {
         }
         Some("--stdio") => {}
         _ => {
-            eprintln!("uso: agm-helper --stdio | --remote | --forget-remote | hook <evento> | install-hooks|uninstall-hooks [--settings FICHERO] | --list RUTA [reps] | --usage [días] | --version");
+            eprintln!("uso: agm-helper --stdio | --remote | --forget-remote | --forget-workspace | hook <evento> | install-hooks|uninstall-hooks [--settings FICHERO] | --list RUTA [reps] | --usage [días] | --version");
             std::process::exit(2);
         }
     }

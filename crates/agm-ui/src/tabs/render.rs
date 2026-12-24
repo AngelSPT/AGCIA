@@ -1078,6 +1078,9 @@ impl Render for WorkspaceView {
             }))
             .when_some(titlebar, |d, tb| d.child(tb))
             .child(bar)
+            .when_some(self.workspace_indicator(cx), |d, indicator| {
+                d.child(indicator)
+            })
             .when_some(helper_banner, |d, b| d.child(b))
             .child(self.with_remote_panel(body, window, cx))
             .when_some(self.render_android(window, cx), |d, panel| d.child(panel))

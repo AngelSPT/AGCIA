@@ -7,7 +7,9 @@ use std::cell::OnceCell;
 use std::time::{Duration, Instant};
 
 mod render;
+mod sharing;
 mod state;
+pub(super) use sharing::Sharing;
 
 use state::{Access, End, Phase};
 
@@ -31,6 +33,7 @@ enum Discovery {
 }
 
 pub(super) struct Panel {
+    workspace: bool,
     project: Option<Project>,
     prev: Restore,
     focus: FocusHandle,
@@ -48,6 +51,7 @@ pub(super) struct Panel {
 
 #[derive(Clone, Copy)]
 enum Action {
+    Mode,
     Discover,
     Phone(usize),
     ToggleSubmit,
@@ -145,6 +149,7 @@ impl WorkspaceView {
             let focus = cx.focus_handle();
             focus.focus(window, cx);
             self.remote = Some(Panel {
+                workspace: true,
                 project: self.remote_project(),
                 prev,
                 focus,
@@ -230,6 +235,13 @@ impl WorkspaceView {
         };
         let setup = matches!(panel.access.phase, Phase::Setup);
         match action {
+            Action::Mode if setup && panel.session.is_none() && self.sharing.idle() => {
+                panel.workspace = !panel.workspace;
+                panel.discovery_task = None;
+                panel.selection = None;
+                panel.discovery = Discovery::Idle;
+                panel.scroll.set_offset(Default::default());
+            }
             Action::Discover if setup => self.discover_remote(cx),
             Action::Phone(i) if setup => {
                 if matches!(&panel.discovery, Discovery::Loaded(n) if i < n.phones.len()) {
@@ -363,6 +375,7 @@ impl WorkspaceView {
         if panel.project.is_none() || matches!(panel.discovery, Discovery::Loading) {
             return;
         }
+        let workspace = panel.workspace;
         panel.discovery = Discovery::Loading;
         panel.selection = None;
         panel.focus_pending = true;
@@ -370,7 +383,13 @@ impl WorkspaceView {
         panel.discovery_task = Some(cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
-                .spawn(async { remote::discover() })
+                .spawn(async move {
+                    if workspace {
+                        remote::discover_workspace()
+                    } else {
+                        remote::discover()
+                    }
+                })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.check_remote_project(cx);

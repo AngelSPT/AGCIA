@@ -2,7 +2,7 @@
 //! Los hijos, las tuberías y las esperas viven exclusivamente en el worker.
 mod transport;
 
-use agm_proto::remote::{Control, Event, Start};
+use agm_proto::remote::{Control, Event, Permissions, Start, WorkspaceConfig};
 use serde_json::Value;
 use std::{
     net::IpAddr,
@@ -44,6 +44,10 @@ const OCCUPIED: &str = "Tailscale Serve ya tiene una configuración. Remote no l
 const LOST: &str =
     "No se pudo mantener la conexión privada. Comprueba Tailscale y el ayudante de WSL.";
 const HELPER: &str = "No se pudo iniciar Remote. Actualiza el ayudante de WSL y, si habilitas acciones, comprueba Codex 0.180.0 en ~/.local/bin.";
+const PROTOCOL: &str =
+    "El ayudante envió un mensaje Remote inválido. Actualiza el ayudante de WSL.";
+const IDENTITY: &str = "Cambió el equipo o el teléfono. Vuelve a buscar dispositivos.";
+const PERMISSIONS: &str = "Los permisos del vínculo cambiaron. Revisa el dispositivo inscrito.";
 const CLOSED: &str = "La sesión de AGCIA Remote se ha cerrado.";
 
 fn magic_dns(name: &str) -> Option<String> {
@@ -70,7 +74,11 @@ fn tail_ip(ip: IpAddr) -> bool {
 }
 
 fn phone(peer: &Value) -> Option<Phone> {
-    if peer["OS"] != "android" || peer["Online"] != true || peer["Expired"] == true {
+    workspace_phone(peer, false)
+}
+
+fn workspace_phone(peer: &Value, offline: bool) -> Option<Phone> {
+    if peer["OS"] != "android" || (!offline && peer["Online"] != true) || peer["Expired"] == true {
         return None;
     }
     let id = peer["ID"].as_str()?.to_owned();
@@ -106,6 +114,10 @@ fn phone(peer: &Value) -> Option<Phone> {
 }
 
 fn parse_network(value: &Value) -> Result<Network, String> {
+    parse_workspace_network(value, false)
+}
+
+fn parse_workspace_network(value: &Value, offline: bool) -> Result<Network, String> {
     if value["BackendState"] != "Running" {
         return Err("Conecta Tailscale en el PC y vuelve a buscar.".into());
     }
@@ -117,7 +129,13 @@ fn parse_network(value: &Value) -> Result<Network, String> {
         .as_object()
         .ok_or(NO_DEVICE)?
         .values()
-        .filter_map(phone)
+        .filter_map(|peer| {
+            if offline {
+                workspace_phone(peer, true)
+            } else {
+                phone(peer)
+            }
+        })
         .collect();
     phones.sort_by(|a, b| a.name.cmp(&b.name));
     if phones.is_empty() {
@@ -129,6 +147,11 @@ fn parse_network(value: &Value) -> Result<Network, String> {
 /// Solo para el ejecutor de fondo. Consultar no inicia Serve ni escucha en red.
 pub fn discover() -> Result<Network, String> {
     parse_network(&System.status()?)
+}
+
+/// Incluye teléfonos Android conocidos aunque estén desconectados.
+pub fn discover_workspace() -> Result<Network, String> {
+    parse_workspace_network(&System.status()?, true)
 }
 
 pub struct Session {
@@ -172,6 +195,15 @@ pub fn forget(distro: &str) -> Result<(), String> {
     transport::forget(distro)
 }
 
+/// Elimina exclusivamente el vínculo persistente del espacio de trabajo, sin red.
+pub fn forget_workspace(distro: &str) -> Result<(), String> {
+    if !valid_distro(distro) {
+        return Err("Selecciona una distribución de WSL válida.".into());
+    }
+    let _lease = Lease::acquire()?;
+    transport::forget_workspace(distro)
+}
+
 impl Session {
     pub fn start(
         network: &Network,
@@ -203,6 +235,7 @@ impl Session {
             decide: limits.decide,
             share_answer: limits.share_answer,
             remember_peer: limits.remember.then(|| phone.id.clone()),
+            workspace: None,
         };
         let (commands, inbox) = mpsc::sync_channel(4);
         let (out, events) = mpsc::sync_channel(64);
@@ -211,6 +244,8 @@ impl Session {
             out,
             inbox,
             cancel: cancel.clone(),
+            revoking: AtomicBool::new(false),
+            established: AtomicBool::new(false),
         };
         let distro = distro.to_owned();
         thread::Builder::new()
@@ -218,6 +253,59 @@ impl Session {
             .spawn(move || {
                 let _lease = lease;
                 if let Err(reason) = worker.run(&System, &distro, &phone, &start) {
+                    let _ = worker.out.try_send(Err(reason));
+                }
+            })
+            .map_err(|_| "No se pudo iniciar el proceso de Remote.")?;
+        Ok(Self {
+            commands,
+            events,
+            cancel,
+        })
+    }
+
+    /// Servicio duradero. La UI conserva la sesión fuera de las pestañas.
+    pub fn start_workspace(
+        network: &Network,
+        index: usize,
+        distro: &str,
+        permissions: Permissions,
+        retry: bool,
+    ) -> Result<Self, String> {
+        let phone = network.phones.get(index).ok_or(NO_DEVICE)?.clone();
+        if !valid_distro(distro) {
+            return Err("Selecciona una distribución de WSL válida.".into());
+        }
+        let lease = Lease::acquire()?;
+        let start = Start {
+            origin: network.origin.clone(),
+            project: String::new(),
+            ips: phone.ips.clone(),
+            submit: false,
+            decide: false,
+            share_answer: false,
+            remember_peer: None,
+            workspace: Some(WorkspaceConfig {
+                peer: phone.id.clone(),
+                permissions,
+            }),
+        };
+        let (commands, inbox) = mpsc::sync_channel(32);
+        let (out, events) = mpsc::sync_channel(64);
+        let cancel = Arc::new(AtomicBool::new(false));
+        let worker = Worker {
+            out,
+            inbox,
+            cancel: cancel.clone(),
+            revoking: AtomicBool::new(false),
+            established: AtomicBool::new(false),
+        };
+        let distro = distro.to_owned();
+        thread::Builder::new()
+            .name("agcia-workspace".into())
+            .spawn(move || {
+                let _lease = lease;
+                if let Err(reason) = worker.workspace(&System, &distro, &phone, &start, retry) {
                     let _ = worker.out.try_send(Err(reason));
                 }
             })
@@ -248,10 +336,19 @@ impl Drop for Session {
     }
 }
 
+fn subset(granted: Permissions, maximum: Permissions) -> bool {
+    (!granted.files || maximum.files)
+        && (!granted.open || maximum.open)
+        && (!granted.screen || maximum.screen)
+        && (!granted.input || maximum.input)
+}
+
 struct Worker {
     out: SyncSender<Result<Event, String>>,
     inbox: Receiver<Control>,
     cancel: Arc<AtomicBool>,
+    revoking: AtomicBool,
+    established: AtomicBool,
 }
 
 impl Worker {
@@ -267,6 +364,74 @@ impl Worker {
         self.out.try_send(Ok(event)).map_err(|_| CLOSED.into())
     }
 
+    fn workspace(
+        &self,
+        system: &impl Transport,
+        distro: &str,
+        phone: &Phone,
+        start: &Start,
+        retry: bool,
+    ) -> Result<(), String> {
+        // Los reintentos existen solo tras una activación completa y opt-in.
+        // La espera está acotada a 30 s, y cada intento usa procesos nuevos.
+        let mut attempt = 0u32;
+        loop {
+            match self.run(system, distro, phone, start) {
+                Ok(()) => return Ok(()),
+                Err(reason) => {
+                    // También atiende la baja solicitada durante preflight o arranque.
+                    for command in self.inbox.try_iter() {
+                        match command {
+                            Control::Revoke => self.revoking.store(true, Ordering::Release),
+                            Control::Stop => self.cancel.store(true, Ordering::Release),
+                            _ => {}
+                        }
+                    }
+                    if self.revoking.load(Ordering::Acquire) {
+                        system.forget_workspace(distro)?;
+                        return self.publish(Event::Revoked);
+                    }
+                    self.active()?;
+                    self.publish(Event::WorkspaceRetry)?;
+                    if !retry
+                        || !self.established.load(Ordering::Acquire)
+                        || self.revoking.load(Ordering::Acquire)
+                        || [OCCUPIED, IDENTITY, PERMISSIONS, HELPER, PROTOCOL]
+                            .contains(&reason.as_str())
+                    {
+                        return Err(if reason == HELPER {
+                            "No se pudo iniciar Espacio de trabajo. Actualiza el ayudante de WSL y comprueba que coincidan teléfono, distribución, origen y permisos del vínculo.".into()
+                        } else {
+                            reason
+                        });
+                    }
+                    let until =
+                        Instant::now() + Duration::from_secs((1u64 << attempt.min(5)).min(30));
+                    attempt = attempt.saturating_add(1);
+                    loop {
+                        self.active()?;
+                        // Ninguna orden de un canal caído pertenece al canal nuevo.
+                        for control in self.inbox.try_iter() {
+                            match control {
+                                Control::Revoke => {
+                                    self.revoking.store(true, Ordering::Release);
+                                    system.forget_workspace(distro)?;
+                                    return self.publish(Event::Revoked);
+                                }
+                                Control::Stop => return Err(CLOSED.into()),
+                                _ => {}
+                            }
+                        }
+                        if Instant::now() >= until {
+                            break;
+                        }
+                        thread::sleep(Duration::from_millis(40));
+                    }
+                }
+            }
+        }
+    }
+
     fn run(
         &self,
         system: &impl Transport,
@@ -275,10 +440,36 @@ impl Worker {
         start: &Start,
     ) -> Result<(), String> {
         self.active()?;
-        let fresh = parse_network(&system.status()?)?;
-        if fresh.origin != start.origin || !fresh.phones.contains(phone) {
-            return Err("Cambió el equipo o el teléfono. Vuelve a buscar dispositivos.".into());
+        let fresh = parse_workspace_network(&system.status()?, start.workspace.is_some())?;
+        let current = fresh.phones.iter().find(|p| p.id == phone.id);
+        if fresh.origin != start.origin
+            || if start.workspace.is_some() {
+                current.is_none()
+            } else {
+                !fresh.phones.contains(phone)
+            }
+        {
+            return Err(IDENTITY.into());
         }
+        let current_start;
+        let start = if let Some(config) = &start.workspace {
+            current_start = Start {
+                origin: start.origin.clone(),
+                project: String::new(),
+                ips: current.expect("validated peer").ips.clone(),
+                submit: false,
+                decide: false,
+                share_answer: false,
+                remember_peer: None,
+                workspace: Some(WorkspaceConfig {
+                    peer: config.peer.clone(),
+                    permissions: config.permissions,
+                }),
+            };
+            &current_start
+        } else {
+            start
+        };
         if !system.routes()?.as_object().is_some_and(|r| r.is_empty()) {
             return Err(OCCUPIED.into());
         }
@@ -319,41 +510,87 @@ impl Worker {
         }
         self.active()?;
         self.publish(Event::Ready { port })?;
-        let terminal = self.relay(
-            &mut children,
-            start.remember_peer.as_deref() == Some(&phone.id),
-        );
+        if start.workspace.is_some() {
+            self.established.store(true, Ordering::Release);
+            children.send(&Control::Resume)?;
+        }
+        let terminal = self.relay(&mut children, system, phone, start, port);
         // Cerrar el panel justo después de pulsar «Revocar» puede cancelar el
         // bucle antes de leer esa orden. El EOF por sí solo conservaría el alta.
-        if terminal.is_err()
-            && self
-                .inbox
-                .try_iter()
-                .any(|cmd| matches!(cmd, Control::Revoke))
-        {
-            let _ = children.send(&Control::Revoke);
+        if terminal.is_err() {
+            for command in self.inbox.try_iter() {
+                match command {
+                    Control::Revoke => {
+                        self.revoking.store(true, Ordering::Release);
+                        let _ = children.send(&Control::Revoke);
+                    }
+                    Control::Stop => self.cancel.store(true, Ordering::Release),
+                    _ => {}
+                }
+            }
         }
         drop(children);
         self.publish(terminal?)
     }
 
-    fn relay(&self, children: &mut Children, consent: bool) -> Result<Event, String> {
+    fn relay(
+        &self,
+        children: &mut Children,
+        system: &impl Transport,
+        phone: &Phone,
+        start: &Start,
+        port: u16,
+    ) -> Result<Event, String> {
+        let consent = start.remember_peer.as_deref() == Some(&phone.id);
+        let permissions = start.workspace.as_ref().map(|w| w.permissions);
+        let mut health = Instant::now() + Duration::from_secs(3);
         // Sin confirmación en ambos extremos se conserva el tope del piloto temporal.
         let mut deadline = Instant::now() + Duration::from_secs(20 * 60);
         let mut remembered = false;
         loop {
             self.active()?;
             children.check()?;
-            if Instant::now() >= deadline {
+            if permissions.is_some() && Instant::now() >= health {
+                let fresh = parse_workspace_network(&system.status()?, true)?;
+                let current = fresh.phones.iter().find(|p| p.id == phone.id);
+                if fresh.origin != start.origin || current.is_none() {
+                    return Err(IDENTITY.into());
+                }
+                if current.is_some_and(|p| p.ips != start.ips) {
+                    return Err(LOST.into());
+                }
+                let routes = system.routes()?;
+                if !transport::our_route(&routes, &start.origin, port) {
+                    return Err(if routes.as_object().is_some_and(|r| r.is_empty()) {
+                        LOST
+                    } else {
+                        OCCUPIED
+                    }
+                    .into());
+                }
+                health = Instant::now() + Duration::from_secs(3);
+            }
+            if permissions.is_none() && Instant::now() >= deadline {
                 return Ok(Event::Expired);
             }
             match self.inbox.try_recv() {
                 Ok(Control::Stop) | Err(TryRecvError::Disconnected) => return Ok(Event::Revoked),
-                Ok(control) => children.send(&control)?,
+                Ok(control) => {
+                    if matches!(control, Control::Revoke) {
+                        self.revoking.store(true, Ordering::Release);
+                    }
+                    children.send(&control)?;
+                }
                 Err(TryRecvError::Empty) => {}
             }
             if let Some(event) = children.next()? {
                 match event {
+                    Event::WorkspaceState {
+                        permissions: granted,
+                        ..
+                    } if permissions.is_none_or(|maximum| !subset(granted, maximum)) => {
+                        return Err(PERMISSIONS.into());
+                    }
                     Event::Revoked | Event::Expired | Event::Failed => return Ok(event),
                     Event::Remembered { seconds, .. }
                         if !remembered && consent && (1..=8 * 3600).contains(&seconds) =>

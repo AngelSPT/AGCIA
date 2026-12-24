@@ -20,7 +20,7 @@ use tokio::{
     time::{self, timeout},
 };
 
-const MAX_FRAME: u64 = 64 * 1024;
+const MAX_FRAME: u64 = 512 * 1024;
 const MAX_PROXY_LINE: usize = 107;
 const PIPE_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -65,7 +65,11 @@ fn input(cancel: Cancel) -> io::Result<mpsc::Receiver<io::Result<Vec<u8>>>> {
                     let terminal = !first
                         && !matches!(
                             serde_json::from_slice(&line),
-                            Ok(Control::Invite | Control::Resume | Control::Approve { .. })
+                            Ok(Control::Invite
+                                | Control::Resume
+                                | Control::Approve { .. }
+                                | Control::WorkspaceValidate { .. }
+                                | Control::WorkspaceReply { .. })
                         );
                     if tx.blocking_send(Ok(line)).is_err() || terminal {
                         break;
@@ -96,6 +100,9 @@ fn write_events(mut events: mpsc::Receiver<Event>) -> io::Result<()> {
     while let Some(event) = events.blocking_recv() {
         let mut line = serde_json::to_vec(&event)?;
         line.push(b'\n');
+        if line.len() as u64 > MAX_FRAME {
+            return Err(invalid());
+        }
         output.write_all(&line)?;
         output.flush()?;
     }
@@ -103,8 +110,8 @@ fn write_events(mut events: mpsc::Receiver<Event>) -> io::Result<()> {
 }
 
 pub(super) struct Proxy {
-    ips: Vec<IpAddr>,
-    port: u16,
+    pub(super) ips: Vec<IpAddr>,
+    pub(super) port: u16,
 }
 
 impl Proxy {
@@ -204,7 +211,7 @@ impl Session {
     }
 }
 
-fn tailscale_ip(ip: &IpAddr) -> bool {
+pub(super) fn tailscale_ip(ip: &IpAddr) -> bool {
     match ip {
         IpAddr::V4(addr) => {
             let [first, second, ..] = addr.octets();
@@ -268,6 +275,7 @@ fn control(server: &Server, command: Control) -> io::Result<Option<End>> {
             }
             return Ok(Some(End::Revoked));
         }
+        Control::WorkspaceValidate { .. } | Control::WorkspaceReply { .. } => return Err(invalid()),
         Control::Stop => unreachable!("gestionado en el bucle de servicio"),
         Control::Invite | Control::Resume => {
             if let Some(auth) = state.invite() {
@@ -305,6 +313,12 @@ async fn serve(
         return Ok(None);
     };
     let start: Start = serde_json::from_slice(&line?)?;
+    if start.workspace.is_some() {
+        #[cfg(target_os = "linux")]
+        return crate::workspace::serve(start, events, &mut commands).await;
+        #[cfg(not(target_os = "linux"))]
+        return Err(invalid());
+    }
     let remember = start
         .remember_peer
         .clone()
@@ -548,6 +562,7 @@ mod tests {
             decide: false,
             share_answer: false,
             remember_peer: None,
+            workspace: None,
         };
         let project = env!("CARGO_MANIFEST_DIR");
         let origin = "https://pc.red.ts.net";
