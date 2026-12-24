@@ -384,6 +384,13 @@ Pulsa **Punto en línea activa del editor**. Consulta en la consola si se ha ace
 
 Guarda y vuelve a compilar e instalar si editas el origen. La comprobación de las fuentes con puntos activos usa su fecha de modificación, por lo que no detecta cambios que conservan una fecha anterior. Al desconectar, cerrar el panel o salir de la sección se detiene la sesión y se retira la redirección temporal de ADB. La duración máxima es de dos horas.
 
+### Vista previa de Jetpack Compose
+
+1. Genera la APK debug del módulo, pulsa **Actualizar** y selecciona la variante y una serie de emulador en **Ejecutar**. El proyecto debe incluir `androidx.compose.ui:ui-tooling` en la configuración de depuración y su [PreviewActivity de AndroidX](https://github.com/androidx/androidx/blob/androidx-main/compose/ui/ui-tooling/src/androidMain/kotlin/androidx/compose/ui/tooling/PreviewActivity.android.kt) en el manifiesto combinado.
+2. En **Compose** descubre las funciones del módulo. Usa funciones Kotlin de nivel superior, sin argumentos, con `@Preview` y `@Composable`. Si usas proveedores de parámetros o funciones dentro de clases, crea una función de vista previa sin argumentos en el archivo. **Ir a fuente** abre la línea de la declaración.
+3. Guarda los cambios y confirma la compilación, instalación y reinicio de la app seleccionada en ese AVD. Se ejecuta código del proyecto. La pantalla integrada muestra lo que ocurre en el emulador, incluidos posibles errores. Usa Logcat si la app se cierra. **Detener** cancela el trabajo en curso. Cuando la actividad esté abierta, pulsa **Atrás** para salir. Cerrar el panel detiene la captura y conserva el emulador.
+4. Cambia de función o guarda tus modificaciones y repite la compilación para actualizar. Para probar otra pantalla, idioma o tema, cambia de perfil o ajusta el emulador. Los parámetros visuales de la anotación no se aplican automáticamente al ejecutar la función en el AVD. Puedes envolver el componente en el tema que quieras probar.
+
 ## AGCIA Remote
 
 En Windows abre la pestaña del proyecto WSL y elige **Archivo → AGCIA Remote**. También puedes buscar «AGCIA Remote» en la paleta con `Ctrl+Shift+P`. Si aparece un aviso de versión, usa **Ayuda → Actualizar helper de WSL**. Mantén el panel abierto durante la sesión. Al cerrarlo, cambiar de proyecto o salir de AGCIA se retira el acceso.

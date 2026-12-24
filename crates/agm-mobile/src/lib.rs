@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 pub mod apk;
 pub mod avd;
+pub mod compose;
 pub mod debug;
 pub mod deploy;
 pub mod device;

@@ -1,6 +1,6 @@
 # Estado del proyecto — gestor-multiproyecto
 
-**Feature activa:** v1.17 — Depuración Android con puntos de interrupción (201)
+**Feature activa:** v1.17 — Vista previa de Jetpack Compose (202)
 **Fase:** completado
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
@@ -214,10 +214,12 @@
 | 199 | [Desplegar y ejecutar APK del proyecto](docs/stories/199-android-despliegue.md) | completada | FR-148 a FR-152 y NFR-20. [QA de laboratorio](docs/qa/199.md). |
 | 200 | [Emulador integrado y perfiles AVD](docs/stories/200-android-emuladores.md) | completada | FR-153 a FR-155 y NFR-21. [QA de laboratorio](docs/qa/200.md). |
 | 201 | [Depuración Android con puntos de interrupción](docs/stories/201-android-depuracion.md) | completada | FR-156 a FR-158 y NFR-22. [QA de laboratorio](docs/qa/201.md). |
+| 202 | [Vista previa de Jetpack Compose](docs/stories/202-android-compose.md) | completada | FR-159 a FR-161 y NFR-23. [QA de laboratorio](docs/qa/202.md). |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
 ## Supuestos tomados por las personas
+- S373 (PM). La vista previa de funciones sin parámetros usa la configuración real del AVD. Los ajustes gráficos de la anotación no se trasladan automáticamente.
 - S372 (PM). Se requiere una APK única depurable con símbolos. La sesión de jdb observa las fuentes abiertas o con puntos mediante su fecha de modificación.
 - S371 (PM). Vista ADB limitada a tres capturas por segundo con ampliación. Las imágenes del SDK son locales y los perfiles externos se conservan.
 - S370 (PM). El desarrollo Android se integra en el proyecto actual. Se reutilizan herramientas del entorno y se exige confirmar serie y variante.
@@ -362,6 +364,12 @@ olders.json`; tope de recientes 10.
 - Notas de consumo de cuota: —
 
 ## Última sesión
+
+- Fecha: 2026-12-23
+- Resumen — Descubrimiento y render de funciones Compose mediante PreviewActivity en el AVD elegido. Pasaron 57 pruebas de motor, integración con Gradle y ADB simulados, 26 de interfaz, 8 de temas, 2 de procesos y comprobación Windows. Falta validar con AVD real.
+- Siguiente paso — Implementar el espacio de trabajo compartido en Desktop y documentar el cliente Mobile.
+
+### Entrega 201
 
 - Fecha: 2026-12-23
 - Resumen — Depuración Java y Kotlin con jdb, verificación del proceso y SHA-256 de la APK, seguimiento de fuentes, controles y Logcat acotado. Pasaron 50 pruebas del motor, 23 de interfaz Android, 8 de temas, 2 de procesos y la comprobación Windows. Pendiente probar con un AVD de laboratorio.

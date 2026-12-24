@@ -374,7 +374,7 @@ impl WorkspaceView {
                     .when(connected, |b| {
                         b.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                             let active=this.android_source(cx).ok();
-                            let changed = this.android_project().and_then(|proj|this.viewers.get(&proj.session)).is_some_and(|v|v.read(cx).is_dirty());
+                            let changed = this.android_project().and_then(|proj|this.viewers.get(&proj.session)).is_some_and(|v|v.read(cx).has_unsaved());
                             if let Some(p) = this.android.panel.as_mut() {
                                 if changed && matches!(action,Action::Continue|Action::Step|Action::Out|Action::Next) {
                                     p.debug.error=Some("Hay cambios en el editor. Guarda y vuelve a compilar o descártalos antes de avanzar.".into());

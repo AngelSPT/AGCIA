@@ -8,6 +8,7 @@ use std::cell::OnceCell;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 mod avd;
+mod compose;
 mod debug;
 mod deploy;
 mod mirror;
@@ -26,6 +27,7 @@ enum Page {
     #[default]
     Run,
     Devices,
+    Compose,
     Debug,
     Environment,
 }
@@ -39,6 +41,7 @@ struct Panel {
     bar: OnceCell<ScrollbarState>,
     confirmation: Option<(Arc<Plan>, ModalGuard)>,
     avd: avd::Settings,
+    compose: compose::Previews,
     debug: debug::Debugger,
     mirror: mirror::Mirror,
     serial: Option<String>,
@@ -83,6 +86,7 @@ impl Android {
             bar: OnceCell::new(),
             confirmation: None,
             avd: Default::default(),
+            compose: Default::default(),
             debug: Default::default(),
             mirror: Default::default(),
             serial: selection.as_ref().and_then(|s| s.0.clone()),
@@ -264,6 +268,7 @@ impl WorkspaceView {
                     (Page::Run, "Ejecutar"),
                     (Page::Devices, "Emuladores"),
                     (Page::Debug, "Depurar"),
+                    (Page::Compose, "Compose"),
                     (Page::Environment, "Entorno"),
                 ]
                 .into_iter()
@@ -286,6 +291,7 @@ impl WorkspaceView {
                             if let Some(p) = this.android.panel.as_mut() {
                                 p.avd = Default::default();
                                 p.debug = Default::default();
+                                p.compose.invalidate();
                                 p.page = page;
                                 p.scroll.set_offset(Default::default());
                             }
@@ -344,7 +350,9 @@ impl WorkspaceView {
             if panel.mirror.active() {
                 content = content.child(self.mirror_view(cx));
             }
-            content = content.child(self.android_actions(p, cx));
+            if !matches!(panel.page, Page::Compose | Page::Debug) {
+                content = content.child(self.android_actions(p, cx));
+            }
             content = match &panel.result {
                 None => content.child(div().text_color(c(t.status.working.fg)).child(
                     "Comprobando el proyecto y los dispositivos… Puedes seguir trabajando.",
@@ -366,6 +374,7 @@ impl WorkspaceView {
                             .child(self.avd_list(report, p, cx))
                             .child(self.avd_view(report, p, cx)),
                         Page::Debug => content.child(self.debug_view(cx)),
+                        Page::Compose => content.child(self.compose_view(cx)),
                         Page::Environment => content.child(report_view(
                             report,
                             wide,

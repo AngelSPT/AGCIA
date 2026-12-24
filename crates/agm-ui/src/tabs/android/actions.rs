@@ -82,11 +82,14 @@ impl Android {
     }
 
     pub(super) fn busy(&self, project: &Project, emulator: bool) -> bool {
-        self.jobs.iter().any(|job| {
-            matches!(job.status, Status::Running(_))
-                && job.plan.action.emulator() == emulator
-                && (emulator || *job.plan.project == *project)
-        })
+        self.panel
+            .as_ref()
+            .is_some_and(|p| !emulator && p.project.as_deref() == Some(project) && p.compose.busy())
+            || self.jobs.iter().any(|job| {
+                matches!(job.status, Status::Running(_))
+                    && job.plan.action.emulator() == emulator
+                    && (emulator || *job.plan.project == *project)
+            })
     }
 
     fn valid(&self, plan: &Plan) -> bool {
