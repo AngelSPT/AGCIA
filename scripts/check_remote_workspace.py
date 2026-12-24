@@ -47,7 +47,10 @@ def http(port, path, data=None, expected=200, host=HOST):
         response = conn.getresponse()
         require(response.status == expected, f"{path} HTTP {response.status}, se esperaba {expected}")
         require(response.getheader("Cache-Control") == "no-store", "Respuesta cacheable")
-        return json.loads(response.read())
+        require(response.headers.get_all("Content-Type") == ["application/json"], "Tipo HTTP inesperado")
+        payload = response.read(409601)
+        require(len(payload) <= 409600, "Respuesta incompatible con el límite de Android")
+        return json.loads(payload)
     finally:
         conn.close()
 
@@ -98,11 +101,15 @@ class Client:
         require(not state["device"] and not state["connected"], "Alta previa inesperada")
         stream.send({"cmd": "invite"})
         qr = decode(stream.event("invitation")["rows"])
+        require(set(qr) == {"v", "origin", "path", "server_key", "server", "invitation",
+                            "expires_ms", "permissions"}, "Campos QR incompatibles")
+        require(len(raw(qr["invitation"])) == 32, "Invitación incorrecta")
         self.server = qr["server_key"]
         require(qr["origin"] == ORIGIN and qr["path"] == "/v2" and qr["v"] == 2, "Destino QR")
         require(qr["server"] == state["server"] == digest(raw(self.server)), "Huella QR")
-        require(0 < qr["expires_ms"] - time.time() * 1000 <= 61000, "Vencimiento QR")
+        require(0 < qr["expires_ms"] - time.time() * 1000 <= 60000, "Vencimiento QR")
         require(qr["permissions"] == scope, "Permisos QR")
+        self.scope = scope
         self.bits = "".join("1" if scope[k] else "0" for k in ("files", "open", "screen", "input"))
         phone = "Teléfono de prueba"
         fields = [ORIGIN, self.server, qr["invitation"], self.key, phone, self.bits]
@@ -110,6 +117,8 @@ class Client:
                     signature=self.sign("/v2/enroll", fields))
         http(port, "/v2/enroll", dict(body, device="otro"), 403)
         response = http(port, "/v2/enroll", body, 202)
+        require(len(raw(response["id"])) == 32, "ID de alta incorrecto")
+        self.enrollment = response["id"]
         event = stream.event("pending")
         require(event["id"] == response["id"] and event["device"] == digest(raw(self.key))
                 and event["permissions"] == self.bits, "Consentimiento inconsistente")
@@ -123,10 +132,15 @@ class Client:
 
     def connect(self, stream, port):
         challenge = http(port, "/v2/challenge")
+        require(challenge["permissions"] == self.scope and challenge["seconds"] == 30
+                and challenge["server_key"] == self.server and len(raw(challenge["id"])) == 32
+                and challenge["id"] != self.enrollment, "Desafío incompatible con la inscripción")
         fields = [ORIGIN, self.server, self.key, challenge["id"], self.bits]
         self.check("/v2/challenge", fields, challenge)
         body = dict(id=challenge["id"], signature=self.sign("/v2/session", fields))
         response = http(port, "/v2/session", body)
+        require(response["permissions"] == self.scope and len(raw(response["session"])) == 32,
+                "Sesión incompatible con la inscripción")
         self.session = response["session"]
         self.check("/v2/consent", fields[:-1] + [self.session, self.bits], response)
         require(stream.event("workspace_state")["connected"], "No conectado")
@@ -154,19 +168,37 @@ class Client:
         http(port, "/v2/rpc", body, 409)
 
 
+def operations(client, stream, port):
+    # Respuestas de la interfaz simulada con los campos que exige WorkspaceOps 1.0.0.
+    terminal = dict(id="t", name="Codex", kind="codex", focused=True, state="live", agent_state=None)
+    project = dict(id="p", name="Prueba", active=True, terminals=[terminal])
+    dest = dict(id="d", name="Otro", state="closed", project=None, error=None)
+    client.rpc(stream, port, dict(op="projects.list"),
+               dict(ok=True, projects=[project], destinations=[dest]))
+    client.rpc(stream, port, dict(op="project.open", project="d"), dict(ok=True, state="requested"))
+    client.rpc(stream, port, dict(op="files.list", project="p", path=""),
+               dict(ok=True, entries=[dict(name="código.txt", kind="file")], cursor=None))
+    client.rpc(stream, port, dict(op="files.read", project="p", path="código.txt"),
+               dict(ok=True, text="ñ" * 32768))
+    client.rpc(stream, port, dict(op="terminal.screen", project="p", terminal="t"),
+               dict(ok=True, text="好\n", columns=2, rows=1, lines=[[[0, "好", 0xffffff, 0, 1, 2]]],
+                    cursor=dict(row=0, column=0, visible=True), alternate=True, state="live"))
+    client.rpc(stream, port, dict(op="terminal.input", project="p", terminal="t", text="á" * 2048),
+               dict(ok=True, state="sent"))
+
+
 def run(binary, home, export):
     client = Client()
     with desktop(binary, home) as (stream, port, state):
         client.enroll(stream, port, state, SCOPE)
         client.connect(stream, port)
-        client.rpc(stream, port, {"op": "projects.list"}, {"ok": True, "projects": []})
+        client.rpc(stream, port, {"op": "projects.list"}, dict(ok=True, projects=[], destinations=[]))
         if export:
             export.write_bytes(json.dumps(client.vector, ensure_ascii=False, indent=2).encode()+b"\n")
         old = client.envelope({"op": "projects.list"})
         client.connect(stream, port)
         http(port, "/v2/rpc", old, 403)
-        client.rpc(stream, port, dict(op="terminal.screen", project="p", terminal="t"),
-                   dict(ok=True, text="ñ"*50000))
+        operations(client, stream, port)
         key = dict(op="terminal.input", project="p", terminal="t", key="escape")
         client.rpc(stream, port, key, dict(ok=True, state="sent"))
         # Un control que espera a la interfaz se invalida si hay otra sesión.
@@ -176,7 +208,7 @@ def run(binary, home, export):
             client.connect(stream, port)
             stream.send(dict(cmd="workspace_validate", id=old_check["id"]))
             pending.result()
-        client.rpc(stream, port, {"op": "projects.list"}, {"ok": True, "projects": []})
+        client.rpc(stream, port, {"op": "projects.list"}, dict(ok=True, projects=[], destinations=[]))
     with desktop(binary, home) as (stream, port, state):
         require(state["device"] == digest(raw(client.key)) and not state["connected"], "Persistencia")
         client.connect(stream, port)
@@ -190,7 +222,7 @@ def run(binary, home, export):
         require(state["permissions"] == limited, "Se ampliaron los permisos durante el reinicio")
         client.connect(stream, port)
         http(port, "/v2/rpc", client.envelope({"op": "terminal.input"}), 403)
-        client.rpc(stream, port, {"op": "projects.list"}, {"ok": True, "projects": []})
+        client.rpc(stream, port, {"op": "projects.list"}, dict(ok=True, projects=[], destinations=[]))
         result = http(port, "/v2/rpc", client.envelope({"op": "device.revoke"}))
         require(result == {"ok": True, "state": "revoked"}, "Baja móvil no confirmada")
         require(not stream.event("workspace_state")["device"], "Baja móvil no reflejada")

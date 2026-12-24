@@ -29,6 +29,8 @@ pub struct Pane {
 pub struct TabPanes {
     pub layout: Layout,
     pub panes: HashMap<PaneId, Pane>,
+    /// Ancla remota estable de esta pestaña durante su vida, incluso si se cierra el panel inicial.
+    pub remote_anchor: EntityId,
     /// Story 56 (FR-36): panel maximizado (zoom propio de la UI; el `Layout` no cambia). Invariante: si es `Some`, es el
     /// panel con foco y hay ≥ 2 paneles (`sync_zoom`).
     pub maximized: Option<PaneId>,
@@ -36,6 +38,7 @@ pub struct TabPanes {
 
 impl TabPanes {
     pub fn new(view: Entity<TermView>, session: &str, cmd: &str) -> TabPanes {
+        let remote_anchor = view.entity_id();
         let mut panes = HashMap::new();
         panes.insert(
             0,
@@ -52,6 +55,7 @@ impl TabPanes {
         TabPanes {
             layout: Layout::new(),
             panes,
+            remote_anchor,
             maximized: None,
         }
     }
@@ -69,12 +73,15 @@ impl TabPanes {
             .and_then(|l| Layout::import(l).map(|x| (l, x)))
         {
             let mut panes = HashMap::new();
+            let mut remote_anchor = None;
             for p in &l.panes {
                 let (kind, pane_tab) = restore_pane(tab, p, claude_cmd);
+                let view = make(&pane_tab);
+                remote_anchor.get_or_insert_with(|| view.entity_id());
                 panes.insert(
                     p.id,
                     Pane {
-                        view: make(&pane_tab),
+                        view,
                         started: false,
                         session: p.session.clone(),
                         kind,
@@ -98,6 +105,7 @@ impl TabPanes {
             return TabPanes {
                 layout,
                 panes,
+                remote_anchor: remote_anchor.expect("validated layout has at least one pane"),
                 maximized,
             };
         }
@@ -119,9 +127,11 @@ impl TabPanes {
         let (layout, maximized, planned) =
             plan_from_state(state, cmds, tab, claude_cmd, used, live)?;
         let mut panes = HashMap::new();
+        let mut remote_anchor = None;
         let mut init_cmds = Vec::new();
         for pp in planned {
             let view = make(&pp.tab);
+            remote_anchor.get_or_insert_with(|| view.entity_id());
             if let Some(cmd) = pp.init_cmd {
                 init_cmds.push((view.entity_id(), cmd));
             }
@@ -142,6 +152,7 @@ impl TabPanes {
             TabPanes {
                 layout,
                 panes,
+                remote_anchor: remote_anchor?,
                 maximized,
             },
             init_cmds,

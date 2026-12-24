@@ -1,6 +1,6 @@
 # Estado del proyecto — gestor-multiproyecto
 
-**Feature activa:** v1.17 — Espacio de trabajo remoto en Desktop (203)
+**Feature activa:** v1.17 — Identidad de proyectos y terminales de Remote (204)
 **Fase:** completado
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
@@ -216,6 +216,7 @@
 | 201 | [Depuración Android con puntos de interrupción](docs/stories/201-android-depuracion.md) | completada | FR-156 a FR-158 y NFR-22. [QA de laboratorio](docs/qa/201.md). |
 | 202 | [Vista previa de Jetpack Compose](docs/stories/202-android-compose.md) | completada | FR-159 a FR-161 y NFR-23. [QA de laboratorio](docs/qa/202.md). |
 | 203 | [Espacio de trabajo remoto en Desktop](docs/stories/203-remote-workspace.md) | completada | FR-162 a FR-165 y NFR-24. [QA de laboratorio](docs/qa/203.md). Desktop y ayudante de `5e8a57a` instalados. |
+| 204 | [Identidad del catálogo remoto](docs/stories/204-identidad-remote.md) | completada | FR-162 a FR-164. [QA y contraste de Android 1.0.0](docs/qa/204.md). IDs estables al cerrar el panel principal, orden y etiquetas de Desktop. |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
@@ -366,6 +367,12 @@ olders.json`; tope de recientes 10.
 - Notas de consumo de cuota: —
 
 ## Última sesión
+
+- Fecha: 2026-12-24
+- Resumen — Se contrastó la APK 1.0.0 y el código de Mobile `684ddd8` con el protocolo v2. Corregido el cambio de identidad al cerrar el panel principal y alineadas las etiquetas y el orden del catálogo remoto. Pasaron 505 pruebas, la comprobación de Windows, el lector sobre WSL y ambos protocolos en laboratorio. La instalación sigue en 203.
+- Siguiente paso — Instalar Desktop 204 y la APK compatible cuando se solicite. Validar por QR con datos móviles que al cerrar el primer panel se conserva la segunda terminal seleccionada. Probar desconexión y revocación en equipos reales.
+
+### Instalación de la historia 203
 
 - Fecha: 2026-12-23
 - Resumen — Instalados AGCIA Desktop de `5e8a57a` en Windows y su ayudante en Ubuntu. Se verificaron la versión, la huella del ayudante por protocolo, su inclusión en el ejecutable y los dos modos de Remote en laboratorio. Respaldos `agcia.bak-20261223-211640-pre203.exe` y `agm-helper.bak-20261223-210941-pre203`. Se mantuvo abierta la instancia anterior. El acceso remoto sigue sin activarse en la nueva versión.
