@@ -5,6 +5,9 @@ use crate::scrollbar::{scrollbar, ScrollbarState};
 use agm_mobile::{gradle, Report};
 use agm_theme::Theme;
 use std::cell::OnceCell;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+mod deploy;
 
 mod actions;
 use actions::{Job, Plan};
@@ -22,6 +25,8 @@ struct Panel {
     scroll: ScrollHandle,
     bar: OnceCell<ScrollbarState>,
     confirmation: Option<(Arc<Plan>, ModalGuard)>,
+    serial: Option<String>,
+    apk: Option<agm_mobile::apk::Apk>,
 }
 
 #[derive(Default)]
@@ -42,12 +47,20 @@ impl Android {
         {
             return;
         }
+        let selection = self
+            .panel
+            .as_ref()
+            .filter(|p| p.project.as_deref() == project.as_ref())
+            .map(|p| (p.serial.clone(), p.apk.clone()));
+        self.stop_deploy();
         self.panel = Some(Panel {
             project: project.map(Arc::new),
             result: None,
             scroll: ScrollHandle::new(),
             bar: OnceCell::new(),
             confirmation: None,
+            serial: selection.as_ref().and_then(|s| s.0.clone()),
+            apk: selection.and_then(|s| s.1),
         });
     }
 
@@ -57,6 +70,7 @@ impl Android {
             .as_ref()
             .is_some_and(|p| p.project.as_deref() != visible)
         {
+            self.stop_deploy();
             self.panel = None;
         }
     }
@@ -79,6 +93,9 @@ impl Android {
                 .as_ref()
                 .is_some_and(|project| Arc::ptr_eq(project, request))
         }) {
+            if let Ok(report) = &result {
+                deploy::reconcile(panel, report);
+            }
             panel.result = Some(result);
         }
     }
@@ -98,6 +115,7 @@ impl WorkspaceView {
     pub(super) fn check_android_project(&mut self) {
         if self.android.panel.is_some() {
             if self.overlay_view() || self.opening_shown().is_some() {
+                self.android.stop_deploy();
                 self.android.panel = None;
             } else {
                 self.android.retain_project(self.android_project().as_ref());
@@ -115,6 +133,7 @@ impl WorkspaceView {
     }
 
     pub(super) fn close_android(&mut self, cx: &mut Context<Self>) -> bool {
+        self.android.stop_deploy();
         if self.android.panel.take().is_none() {
             return false;
         }
@@ -217,7 +236,9 @@ impl WorkspaceView {
                 Some(Ok(report)) => {
                     let wide = f32::from(window.viewport_size().width)
                         >= t.widths.card_min * 2.0 + t.space.s4 * 3.0;
-                    content.child(report_view(report, wide, t, self.avd_list(report, p, cx)))
+                    content
+                        .child(self.deploy_view(report, p, cx))
+                        .child(report_view(report, wide, t, self.avd_list(report, p, cx)))
                 }
             };
         } else {
@@ -360,6 +381,7 @@ mod tests {
         Report {
             checks: vec![],
             avds: Err("Emulador ausente".into()),
+            apks: Ok(vec![]),
             devices: Ok(rows
                 .iter()
                 .map(|(serial, state)| Device {
@@ -424,7 +446,10 @@ mod tests {
         assert!(!Arc::ptr_eq(&first, &last));
         android.open(Some(target));
         android.finish(&last, Ok(devices(&[])));
-        assert_eq!(android.panel.unwrap().result, Some(Ok(devices(&[]))));
+        assert_eq!(
+            android.panel.as_ref().unwrap().result,
+            Some(Ok(devices(&[])))
+        );
     }
 
     #[test]

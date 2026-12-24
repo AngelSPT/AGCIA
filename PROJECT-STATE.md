@@ -1,6 +1,6 @@
 # Estado del proyecto — gestor-multiproyecto
 
-**Feature activa:** v1.16 — Reconexión y seguimiento de Codex desde Android (198)
+**Feature activa:** v1.17 — Desplegar y ejecutar APK del proyecto (199)
 **Fase:** completado
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
@@ -211,10 +211,12 @@
 | 196 | [Remote en Desktop](docs/stories/196-remote-desktop.md) | completada | FR-141, FR-142 y NFR-17. [QA aprobada](docs/qa/196.md). Panel de emparejamiento, permisos y revocación para el proyecto WSL activo. |
 | 197 | [Respuesta de Codex para Android](docs/stories/197-respuesta-codex.md) | completada | FR-143, FR-144 y NFR-18. [QA aprobada](docs/qa/197.md). Desktop y ayudante de `fc7fb3f` instalados. [Encargo Android](AGCIA-REMOTE-ANDROID.md) revisado con el piloto 0.3.0. |
 | 198 | [Reconexión y seguimiento de Codex](docs/stories/198-reconexion.md) | completada | FR-145 a FR-147 y NFR-19. [QA de laboratorio aprobada](docs/qa/198.md). [Integración pendiente en Android](AGCIA-REMOTE-ANDROID-198.md). |
+| 199 | [Desplegar y ejecutar APK del proyecto](docs/stories/199-android-despliegue.md) | completada | FR-148 a FR-152 y NFR-20. [QA de laboratorio](docs/qa/199.md). |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
 ## Supuestos tomados por las personas
+- S370 (PM). El desarrollo Android se integra en el proyecto actual. Se reutilizan herramientas del entorno y se exige confirmar serie y variante.
 - S369 (PM, [PRD §17](docs/prd.md)). La historia 198 propone recordar un teléfono hasta ocho horas y seguir un turno hasta dos horas, con consentimiento explícito y sin superar la autorización original. Las sesiones interactivas duran hasta cinco minutos. El piloto 0.3.0 conserva su flujo temporal.
 - S368 (PM, [PRD §16](docs/prd.md)). La historia 197 comparte solo la respuesta final de Codex con consentimiento por vínculo y entrega en la raíz las instrucciones para continuar Android. Se conserva el vínculo temporal y se aplaza la reconexión persistente hasta acordar su diseño en ambos proyectos.
 - S367 (PM, [PRD §15](docs/prd.md)). La historia 196 integra el piloto Android existente sin modificarlo ni ejecutarlo. Se prueba con procesos sintéticos y tráfico local, sin activar acceso real.
@@ -356,6 +358,12 @@ olders.json`; tope de recientes 10.
 - Notas de consumo de cuota: —
 
 ## Última sesión
+
+- Fecha: 2026-12-23
+- Resumen — Menú, variantes, selección de dispositivo, instalación, apertura y Logcat por PID. Pasaron 26 pruebas del motor, 11 del panel y 23 del menú y el chequeo de compilación Windows.
+- Siguiente paso — Integrar la pantalla del emulador y gestionar AVD.
+
+### Entrega 198
 
 - Fecha: 2026-12-23
 - Resumen — Desktop 198 y el ayudante WSL permiten recordar un teléfono con doble consentimiento hasta ocho horas, volver al hilo con un desafío de un uso y seguir solo el estado de un turno hasta dos horas. Pasaron 1.573 pruebas Rust y el laboratorio de reconexión con cliente firmado y Codex simulado. Se verificó la compilación para Windows. La versión instalada sigue siendo la 197.

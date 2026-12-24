@@ -3,9 +3,10 @@
 use super::*;
 use agm_mobile::gradle::Task as GradleTask;
 
-enum Action {
+pub(super) enum Action {
     Start(String),
     Gradle(GradleTask),
+    Deploy(agm_mobile::deploy::Action, String, agm_mobile::apk::Apk),
 }
 
 impl Action {
@@ -13,8 +14,17 @@ impl Action {
         matches!(self, Self::Start(_))
     }
 
+    fn category(&self) -> usize {
+        match self {
+            Self::Start(_) => 0,
+            Self::Gradle(_) => 1,
+            Self::Deploy(..) => 2,
+        }
+    }
+
     fn title(&self) -> String {
         match self {
+            Self::Deploy(action, ..) => super::deploy::label(*action).into(),
             Self::Start(name) => format!("Emulador · {name}"),
             Self::Gradle(GradleTask::AssembleDebug) => "Compilar debug".into(),
             Self::Gradle(GradleTask::TestDebugUnitTest) => "Pruebas unitarias".into(),
@@ -23,8 +33,9 @@ impl Action {
 }
 
 pub(super) struct Plan {
-    project: Arc<Project>,
-    action: Action,
+    pub(super) project: Arc<Project>,
+    pub(super) action: Action,
+    pub(super) stop: AtomicBool,
 }
 
 impl Plan {
@@ -39,7 +50,10 @@ impl Plan {
                     previous = format!("{message}\n");
                 })
             }
-            Action::Gradle(task) => gradle::run(root, *task, progress),
+            Action::Gradle(task) => gradle::run_cancellable(root, *task, &self.stop, progress),
+            Action::Deploy(action, serial, apk) => {
+                action.run(root, serial, apk, &self.stop, progress)
+            }
         }
     }
 }
@@ -50,7 +64,7 @@ enum Status {
 }
 
 pub(super) struct Job {
-    plan: Arc<Plan>,
+    pub(super) plan: Arc<Plan>,
     status: Status,
     scroll: ScrollHandle,
 }
@@ -63,7 +77,7 @@ impl Android {
         });
     }
 
-    fn busy(&self, project: &Project, emulator: bool) -> bool {
+    pub(super) fn busy(&self, project: &Project, emulator: bool) -> bool {
         self.jobs.iter().any(|job| {
             matches!(job.status, Status::Running(_))
                 && job.plan.action.emulator() == emulator
@@ -81,13 +95,14 @@ impl Android {
             .is_some_and(|p| Arc::ptr_eq(p, &plan.project))
             && !self.busy(&plan.project, plan.action.emulator())
             && match &plan.action {
+                Action::Deploy(_, serial, apk) => super::deploy::valid(panel, serial, apk),
                 Action::Gradle(_) => true,
                 Action::Start(name) => matches!(&panel.result, Some(Ok(report))
                     if report.avds.as_ref().is_ok_and(|avds| avds.contains(name))),
             }
     }
 
-    fn propose(&mut self, plan: Arc<Plan>, gate: &InputGate) {
+    pub(super) fn propose(&mut self, plan: Arc<Plan>, gate: &InputGate) {
         if !gate.blocked() && self.valid(&plan) {
             if let Some(panel) = &mut self.panel {
                 panel.scroll.set_offset(Default::default());
@@ -103,7 +118,7 @@ impl Android {
             .is_some()
     }
 
-    fn confirm(&mut self, plan: &Arc<Plan>) -> bool {
+    pub(super) fn confirm(&mut self, plan: &Arc<Plan>) -> bool {
         let Some((shown, guard)) = self.panel.as_mut().and_then(|p| p.confirmation.take()) else {
             return false;
         };
@@ -113,7 +128,7 @@ impl Android {
         }
         // Mantener el último resultado de cada tipo, por sesión y raíz completa.
         self.jobs.retain(|job| {
-            job.plan.project != plan.project || job.plan.action.emulator() != plan.action.emulator()
+            job.plan.project != plan.project || job.plan.action.category() != plan.action.category()
         });
         self.jobs.insert(
             0,
@@ -199,7 +214,24 @@ impl WorkspaceView {
             while let Some(message) = rx.next().await {
                 publish(Status::Running(message), cx);
             }
-            publish(Status::Finished(work.await), cx);
+            let result = work.await;
+            publish(Status::Finished(result), cx);
+            let _ = this.update(cx, |this, cx| {
+                this.check_android_project();
+                if this
+                    .android
+                    .panel
+                    .as_ref()
+                    .and_then(|p| p.project.as_ref())
+                    .is_some_and(|p| Arc::ptr_eq(p, &plan.project))
+                {
+                    if let Some(panel) = this.android.panel.as_mut() {
+                        panel.result = None;
+                    }
+                    this.run_android(cx);
+                    cx.notify();
+                }
+            });
         })
         .detach();
     }
@@ -209,6 +241,7 @@ impl WorkspaceView {
         let root = &plan.project.root;
         let description = match &plan.action {
             Action::Start(name) => format!("Se iniciará «{name}» en una ventana de Windows. Si ya está abierto, se comprobará sin iniciarlo de nuevo."),
+            Action::Deploy(_, serial, apk) => format!("Dispositivo · {serial}\nAPK · {} · {} · {}\nPaquete · {}\nLa acción usará exactamente esta selección.", apk.module, apk.variant, apk.relative, apk.package),
             Action::Gradle(task) => format!("{}\nEl wrapper y los scripts de Gradle ejecutarán código del proyecto. Confirma solo si confías en esta carpeta.", task.command(root)),
         };
         let plan = plan.clone();
@@ -298,11 +331,33 @@ impl WorkspaceView {
                             .child(
                                 div()
                                     .text_color(th::color(color))
-                                    .child(format!("{} · {label}", job.plan.action.title())),
+                                    .child(format!("{} · {label}", job.plan.action.title()))
+                                    .when(
+                                        matches!(job.status, Status::Running(_))
+                                            && matches!(
+                                                job.plan.action,
+                                                Action::Deploy(..) | Action::Gradle(_)
+                                            ),
+                                        |d| {
+                                            let plan = job.plan.clone();
+                                            d.child(
+                                                th::control_button("android-stop", t)
+                                                    .px(px(t.space.s3))
+                                                    .child("Detener")
+                                                    .on_click(cx.listener(
+                                                        move |_, _: &ClickEvent, _, cx| {
+                                                            plan.stop
+                                                                .store(true, Ordering::Release);
+                                                            cx.notify();
+                                                        },
+                                                    )),
+                                            )
+                                        },
+                                    ),
                             )
                             .child(
                                 th::text(div(), t.text.sm)
-                                    .id(("android-log", usize::from(job.plan.action.emulator())))
+                                    .id(("android-log", job.plan.action.category()))
                                     .max_h(px(t.text.sm.line * 7.0))
                                     .overflow_y_scroll()
                                     .track_scroll(&job.scroll)
@@ -368,7 +423,7 @@ impl WorkspaceView {
     }
 }
 
-fn action_button(
+pub(super) fn action_button(
     id: impl Into<ElementId>,
     label: String,
     project: &Arc<Project>,
@@ -380,6 +435,7 @@ fn action_button(
     let plan = Arc::new(Plan {
         project: project.clone(),
         action,
+        stop: AtomicBool::new(false),
     });
     th::control_button_if(id, t, enabled)
         .px(px(t.space.s3))
@@ -395,7 +451,10 @@ fn action_button(
 
 #[cfg(test)]
 mod tests {
-    use super::{Action, Android, Arc, GradleTask, InputGate, Plan, Project, Report, Root, Status};
+    use super::{
+        Action, Android, Arc, AtomicBool, GradleTask, InputGate, Plan, Project, Report, Root,
+        Status,
+    };
 
     fn open(ui: &mut Android, session: &str, action: Action) -> Arc<Plan> {
         ui.open(Some(Project {
@@ -410,11 +469,16 @@ mod tests {
             &project,
             Ok(Report {
                 checks: vec![],
+                apks: Ok(vec![]),
                 avds: Ok(vec!["Pixel".into(), "Tablet".into()]),
                 devices: Err("Sin ADB".into()),
             }),
         );
-        Arc::new(Plan { project, action })
+        Arc::new(Plan {
+            project,
+            action,
+            stop: AtomicBool::new(false),
+        })
     }
 
     #[test]

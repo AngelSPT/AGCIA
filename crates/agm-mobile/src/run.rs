@@ -104,9 +104,29 @@ pub(super) fn process(
     }
 }
 
-fn run(cmd: Command, timeout: Duration) -> io::Result<String> {
+pub(crate) fn run(cmd: Command, timeout: Duration) -> io::Result<String> {
+    run_until(cmd, timeout, &std::sync::atomic::AtomicBool::new(false))
+}
+
+pub(crate) fn run_until(
+    cmd: Command,
+    timeout: Duration,
+    stop: &std::sync::atomic::AtomicBool,
+) -> io::Result<String> {
+    let check = || {
+        if stop.load(std::sync::atomic::Ordering::Acquire) {
+            Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "Operación detenida. Verifica el estado antes de reintentar",
+            ))
+        } else {
+            Ok(())
+        }
+    };
+    check()?;
     let (mut text, mut diagnostic) = (Vec::new(), Vec::new());
     let status = process(cmd, Some(timeout), |out, err| {
+        check()?;
         Ok(drain(out, &mut text)? + drain(err, &mut diagnostic)?)
     })?;
     if !status.success() || (text.is_empty() && !diagnostic.is_empty()) {

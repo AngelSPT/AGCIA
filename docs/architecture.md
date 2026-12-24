@@ -1074,3 +1074,27 @@ Parar, cerrar el panel, cambiar de proyecto o reiniciar cierra el hilo e invalid
 Desde una sesión vigente, `POST /v1/watch` autoriza por petición del usuario una clave pública temporal distinta para el turno seleccionado. La credencial permite consultar mediante `GET /v1/watch` únicamente el estado de ese turno, sin texto, comandos, rutas ni decisiones. El seguimiento puede sobrevivir a la sesión interactiva. Finaliza con `DELETE /v1/watch`, cambio de turno, revocación o vencimiento. Su límite es de dos horas y nunca supera la autorización recordada.
 
 Validar en loopback con cliente firmado, tiempo controlado y Codex simulado. Cubrir compatibilidad, consentimiento unilateral, repetición y concurrencia, sustitución de identidad o proyecto, caducidad, reinicio, revocación y aislamiento de las dos credenciales. El [encargo Android](../AGCIA-REMOTE-ANDROID-198.md) coordina la implementación móvil sin activar acceso real.
+
+## 29. Historias 199–202 · Ciclo Android en Desktop (PRD §§18–21)
+
+### 29.1 Coordinación y operaciones (199)
+
+Reutilizar el panel Android y sus tareas asíncronas, ampliando `agm-mobile` con operaciones identificadas por generación, raíz canónica, entorno (Windows o WSL), módulo, variante y destino. La UI envía órdenes tipadas y recibe progreso, salida limitada y resultado; cancelar, cambiar de pestaña/proyecto o destino invalida respuestas tardías y detiene los procesos directos de la operación. El wrapper puede mantener procesos propios. Cada acción muestra su raíz y requiere selección explícita de variante y, si corresponde, serial ADB. Editor, terminales y agentes permanecen disponibles.
+
+Descubrir tareas, variantes y artefactos mediante Gradle/Wrapper del proyecto, sin evaluar scripts desde la UI ni inferir APK por nombre. Ejecutar `gradlew.bat` en Windows o `./gradlew` en WSL según el proyecto; usar SDK/ADB de Windows para destinos Android. Pasar argumentos como argv, sin shell, con directorio y entorno explícitos. Permitir elegir una salida existente por sus metadatos Gradle, módulo y variante. Si se pide recompilar, exigir una compilación exitosa y una APK regenerada. Antes de instalar, repetir `adb devices` y cotejar serial y estado `device`; confirmar proyecto, ruta y destino. Instalar y abrir son acciones separadas. Logcat usa serial explícito, filtro seleccionado, búfer acotado y cancelación que termina `adb`; no persistir su contenido ni imprimirlo en logs de AGCIA.
+
+### 29.2 Emulador y AVD (200)
+
+El modo integrado presenta el emulador existente en una vista interactiva alimentada por captura ADB (`screencap`) con frecuencia y tamaño limitados; las entradas permitidas se traducen a `adb shell input` con serial fijado. No exponer consola arbitraria. Pausar capturas si la vista no está visible y cerrar el worker al detenerla o cambiar destino. El flujo AVD enumera imágenes de sistema ya instaladas y permite crear/configurar un AVD mediante campos validados (nombre, imagen, dispositivo y ajustes admitidos), con vista previa y confirmación explícita antes de escribir configuración o iniciar. No descargar imágenes, licencias ni componentes; bloquear nombres/rutas inválidos y evitar sobrescribir AVD sin confirmación específica. La vista interactiva puede requerir emulador y aceleración configurada en Windows.
+
+### 29.3 Depuración JDWP (201)
+
+En el destino seleccionado, enumerar procesos JDWP y exigir selección del PID. Crear `adb -s <serial> forward tcp:0 jdwp:<pid>` para obtener un puerto local efímero; iniciar `jdb` del JDK de Windows mediante argv y adjuntarlo solo a `127.0.0.1:<puerto>`. La interfaz controla puntos de interrupción mediante comandos estructurados de jdb y muestra estado/salida acotados. No aceptar comandos de shell ni puertos remotos elegidos por el proyecto. Retirar el forward y terminar jdb en desconexión, cambio de PID/proyecto, cancelación o cierre; nunca dejar puerto fijo expuesto.
+
+### 29.4 Vista previa Compose (202)
+
+La vista selecciona explícitamente una función `@Preview` y genera/usa `PreviewActivity` en una compilación de depuración identificada por raíz, módulo y variante. Ejecutarla solo en el destino de depuración seleccionado, bajo los controles de vigencia e instalación de §29.1. Mostrar errores de compilación/renderizado vinculados a la función elegida y permitir detener el proceso. No ejecutar previews dentro de AGCIA ni reutilizar APK de otra revisión. Verificar en un proyecto Compose de prueba que se respetan los parámetros de `@Preview`; si el tooling disponible no renderiza la función real, informar incompatibilidad, sin sustituirla por una imagen simulada.
+
+### 29.5 Verificación y límites
+
+Cubrir con dobles de Gradle, ADB, emulador y jdb: argv/rutas con espacios y metacaracteres, herramientas ausentes, salida excesiva, timeout/cancelación, cambio de generación, APK obsoleta o de otra variante, desconexión entre selección e instalación, PID JDWP ajeno, retirada del forward y liberación de procesos. Pruebas integradas posteriores usarán proyecto Android de laboratorio y AVD/imágenes ya disponibles; no instalar SDK, descargar imágenes ni tocar dispositivos personales. Medir que UI y terminales responden, y que captura/Logcat respetan límites y cesan al cerrar. Ninguna operación Android se ejecuta al arrancar AGCIA o en reposo.

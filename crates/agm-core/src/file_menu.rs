@@ -17,6 +17,7 @@ pub const RECOVER_TERMINAL: &str = "Recuperar terminal";
 pub const USAGE: &str = "Uso de IA y trabajo";
 /// Story 104 (FR-83): abre la vista «Ajustes» (tema y `config.toml`); menú «Archivo» y paleta de comandos.
 pub const SETTINGS: &str = "Ajustes";
+pub const ANDROID: &str = "Desarrollo Android";
 pub const AGCIA_REMOTE: &str = "AGCIA Remote";
 /// Story 67 (FR-49): menú «Ayuda» (una sola fila por ahora, S131), rótulos de la barra y comando de ajuste de línea.
 pub const FILE_LABEL: &str = "Archivo";
@@ -40,6 +41,7 @@ pub enum Row {
     Usage,
     /// «Ajustes» (story 104): siempre visible, haya o no proyecto.
     Settings,
+    Android,
     Remote,
     Header(&'static str),
     /// Texto de sección vacía (no seleccionable).
@@ -80,6 +82,7 @@ pub fn rows(book: &FolderBook, claude_here: bool, lists: bool) -> Vec<Row> {
     }
     v.push(Row::Usage);
     v.push(Row::Settings);
+    v.push(Row::Android);
     v.push(Row::Remote);
     if !lists {
         return v;
@@ -616,7 +619,7 @@ pub fn commands(ctx: &CmdCtx) -> Vec<CmdItem> {
     v.push(item(Cmd::SaveLayout, SAVE_LAYOUT, String::new()));
     v.push(item(Cmd::ViewChanges, VIEW_CHANGES, String::new()));
     v.push(item(Cmd::GitReview, GIT_REVIEW, String::new()));
-    v.push(item(Cmd::Android, "Android", String::new()));
+    v.push(item(Cmd::Android, ANDROID, String::new()));
     v.push(item(Cmd::Remote, AGCIA_REMOTE, String::new()));
     v.push(item(Cmd::NextAttention, NEXT_ATTENTION, String::new()));
     v.push(item(
@@ -821,28 +824,29 @@ mod tests {
         assert_eq!(r[5], Row::Recover);
         assert_eq!(r[6], Row::Usage);
         assert_eq!(r[7], Row::Settings);
-        assert_eq!(r[8], Row::Remote);
-        assert_eq!(r[9], Row::Header(FAVORITES));
-        assert_eq!(r[10], Row::Favorite("/home/u/a".into()));
-        assert_eq!(r[11], Row::Favorite("/home/u/fija".into()));
-        assert_eq!(r[12], Row::Header(RECENTS));
+        assert_eq!(r[8], Row::Android);
+        assert_eq!(r[9], Row::Remote);
+        assert_eq!(r[10], Row::Header(FAVORITES));
+        assert_eq!(r[11], Row::Favorite("/home/u/a".into()));
+        assert_eq!(r[12], Row::Favorite("/home/u/fija".into()));
+        assert_eq!(r[13], Row::Header(RECENTS));
         // MRU: b primero; a es favorita
         assert_eq!(
-            r[13],
+            r[14],
             Row::Recent {
                 path: "/home/u/b".into(),
                 fav: false
             }
         );
         assert_eq!(
-            r[14],
+            r[15],
             Row::Recent {
                 path: "/home/u/a".into(),
                 fav: true
             }
         );
-        assert_eq!(r[15], Row::ClearRecents);
-        assert_eq!(r.len(), 16);
+        assert_eq!(r[16], Row::ClearRecents);
+        assert_eq!(r.len(), 17);
         // sin proyecto activo no hay «Abrir <agente> aquí»
         assert!(!rows(&book(), false, true).contains(&Row::ClaudeHere));
         assert!(!rows(&book(), false, true).contains(&Row::AntigravityHere));
@@ -868,6 +872,7 @@ mod tests {
                 Row::Recover,
                 Row::Usage,
                 Row::Settings,
+                Row::Android,
                 Row::Remote,
             ]
         );
@@ -905,6 +910,7 @@ mod tests {
                 Row::Open,
                 Row::Usage,
                 Row::Settings,
+                Row::Android,
                 Row::Remote,
                 Row::Header(FAVORITES),
                 Row::Empty(NO_FAVORITES),
@@ -912,7 +918,7 @@ mod tests {
                 Row::Empty(NO_RECENTS)
             ]
         );
-        assert_eq!(r.iter().filter(|x| x.selectable()).count(), 4);
+        assert_eq!(r.iter().filter(|x| x.selectable()).count(), 5);
     }
 
     #[test]
@@ -920,15 +926,15 @@ mod tests {
         let r = rows(&book(), true, true);
         assert_eq!(first(&r), 0);
         assert_eq!(step(&r, 0, 1), 1);
-        assert_eq!(step(&r, 8, 1), 10, "salta la cabecera «Favoritas»");
-        assert_eq!(step(&r, 11, 1), 13, "salta la cabecera «Recientes»");
-        assert_eq!(step(&r, 15, 1), 15, "no da la vuelta");
-        assert_eq!(step(&r, 10, -1), 8);
+        assert_eq!(step(&r, 9, 1), 11, "salta la cabecera «Favoritas»");
+        assert_eq!(step(&r, 12, 1), 14, "salta la cabecera «Recientes»");
+        assert_eq!(step(&r, 16, 1), 16, "no da la vuelta");
+        assert_eq!(step(&r, 11, -1), 9);
         assert_eq!(step(&r, 0, -1), 0);
         let v = rows(&FolderBook::default(), false, true);
         assert_eq!(
-            step(&v, 3, 1),
-            3,
+            step(&v, 4, 1),
+            4,
             "«AGCIA Remote» es la última acción de este menú"
         );
     }

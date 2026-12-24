@@ -8,6 +8,7 @@ use std::{
     io::{self, PipeReader, Read},
     path::Path,
     process::Command,
+    sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
 
@@ -44,17 +45,71 @@ cd -- "$1" || exit 1
     echo 'Falta ./gradlew o no tiene permiso de ejecución. Revisa el wrapper en la raíz.' >&2
     exit 1
 }
-exec ./gradlew "$2"
+shift
+exec ./gradlew "$@"
 "#;
 
 pub fn run(root: &Root, task: Task, progress: impl FnMut(String)) -> Result<String, String> {
+    run_cancellable(root, task, &AtomicBool::new(false), progress)
+}
+
+pub fn run_cancellable(
+    root: &Root,
+    task: Task,
+    stop: &AtomicBool,
+    progress: impl FnMut(String),
+) -> Result<String, String> {
+    run_args(root, &[task.name()], stop, progress)
+}
+
+// Los únicos elementos variables que llegarán a cmd.exe son identificadores
+// Gradle simples. Nunca pasar un nombre de carpeta o de APK como comando.
+fn assemble_task(module: &str, variant: &str) -> Result<String, String> {
+    let valid = |part: &str| {
+        !part.is_empty()
+            && part.len() <= 128
+            && part
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.'))
+            && !matches!(part, "." | "..")
+    };
+    if !module.starts_with(':')
+        || module.len() > 512
+        || (module != ":" && !module[1..].split(':').all(valid))
+        || !valid(variant)
+        || !variant.as_bytes()[0].is_ascii_alphabetic()
+    {
+        return Err("Nombre de módulo o variante Gradle no válido".into());
+    }
+    let mut name = variant.to_owned();
+    name[..1].make_ascii_uppercase();
+    Ok(format!("{}:assemble{name}", module.trim_end_matches(':')))
+}
+
+pub(crate) fn assemble(
+    root: &Root,
+    module: &str,
+    variant: &str,
+    stop: &AtomicBool,
+    progress: impl FnMut(String),
+) -> Result<String, String> {
+    let task = assemble_task(module, variant)?;
+    run_args(root, &[&task, "--rerun-tasks"], stop, progress)
+}
+
+fn run_args(
+    root: &Root,
+    args: &[&str],
+    stop: &AtomicBool,
+    progress: impl FnMut(String),
+) -> Result<String, String> {
     let windows = Windows::current();
     let shell = match root {
         Root::Local { .. } => Windows::cmd(root)?,
         Root::Wsl { .. } => windows.wsl(root)?,
     };
-    let cmd = prepare(root, task, &shell, &windows)?;
-    execute(cmd, progress)
+    let cmd = prepare_args(root, args, &shell, &windows)?;
+    execute_until(cmd, stop, progress)
 }
 
 // gradlew.bat también expande JAVA_HOME sin comillas al normalizarlo.
@@ -69,7 +124,16 @@ fn java_home<'a>(
     Ok(home)
 }
 
+#[cfg(all(unix, test))]
 fn prepare(root: &Root, task: Task, shell: &Path, windows: &Windows) -> Result<Command, String> {
+    prepare_args(root, &[task.name()], shell, windows)
+}
+fn prepare_args(
+    root: &Root,
+    args: &[&str],
+    shell: &Path,
+    windows: &Windows,
+) -> Result<Command, String> {
     let mut cmd = command(shell);
     match root {
         Root::Local { path } => {
@@ -85,7 +149,8 @@ fn prepare(root: &Root, task: Task, shell: &Path, windows: &Windows) -> Result<C
                 );
             }
             cmd.current_dir(dir)
-                .args(["/d", "/v:off", "/c", BAT, task.name()]);
+                .args(["/d", "/v:off", "/c", BAT])
+                .args(args);
             // Las rutas detectadas solo completan el entorno del proceso hijo.
             if let Some(home) = java_home(
                 env::var_os("JAVA_HOME").as_deref(),
@@ -100,7 +165,7 @@ fn prepare(root: &Root, task: Task, shell: &Path, windows: &Windows) -> Result<C
             }
         }
         Root::Wsl { distro, path } => {
-            let argv = [
+            let mut argv = [
                 "/bin/bash",
                 "--noprofile",
                 "--norc",
@@ -109,9 +174,10 @@ fn prepare(root: &Root, task: Task, shell: &Path, windows: &Windows) -> Result<C
                 GRADLE_WSL,
                 "agm-gradle",
                 path,
-                task.name(),
             ]
-            .map(String::from);
+            .map(String::from)
+            .to_vec();
+            argv.extend(args.iter().map(|s| s.to_string()));
             cmd.args(wsl::exec_args(distro, "", &argv));
         }
     }
@@ -164,11 +230,25 @@ fn snapshot(out: &Tail, err: &Tail) -> String {
     text
 }
 
-fn execute(cmd: Command, mut progress: impl FnMut(String)) -> Result<String, String> {
+#[cfg(all(unix, test))]
+fn execute(cmd: Command, progress: impl FnMut(String)) -> Result<String, String> {
+    execute_until(cmd, &AtomicBool::new(false), progress)
+}
+fn execute_until(
+    cmd: Command,
+    stop: &AtomicBool,
+    mut progress: impl FnMut(String),
+) -> Result<String, String> {
+    if stop.load(Ordering::Acquire) {
+        return Err("Compilación cancelada".into());
+    }
     let (mut out, mut err) = (Tail::default(), Tail::default());
     let mut next = Instant::now();
     let mut pending = false;
     let result = run::process(cmd, None, |stdout, stderr| {
+        if stop.load(Ordering::Acquire) {
+            return Err(io::Error::other("Operación de Gradle cancelada"));
+        }
         let n = out.read(stdout)? + err.read(stderr)?;
         pending |= n > 0;
         if pending && Instant::now() >= next {
@@ -339,5 +419,24 @@ mod tests {
         }
         assert_eq!(error.matches("[…]").count(), 2);
         assert!(!error.contains("principio") && !error.contains("aviso"));
+    }
+}
+
+#[test]
+fn exact_task_and_no_shell_syntax() {
+    assert_eq!(
+        assemble_task(":app", "pilotDebug").unwrap(),
+        ":app:assemblePilotDebug"
+    );
+    assert_eq!(assemble_task(":", "debug").unwrap(), ":assembleDebug");
+    assert_eq!(
+        assemble_task(":apps:mi-app", "demoDebug").unwrap(),
+        ":apps:mi-app:assembleDemoDebug"
+    );
+    for name in ["app", ":a&exit", ":a:b%PATH%", ":a::b", ":../foo", ":a|b"] {
+        assert!(assemble_task(name, "debug").is_err());
+    }
+    for name in ["", "&exit", "a /p", "1test", "debug\n", "a^b", "á"] {
+        assert!(assemble_task(":app", name).is_err());
     }
 }

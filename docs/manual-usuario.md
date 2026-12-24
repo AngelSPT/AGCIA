@@ -323,7 +323,7 @@ Los archivos **png, jpg/jpeg, gif, webp, bmp, ico y svg** se abren en el visor c
 
 ## Desarrollo Android
 
-Abre la carpeta que contiene `settings.gradle` o `settings.gradle.kts`. Pulsa `Ctrl+Shift+P`, busca **Android** y pulsa `Enter`. Comprueba primero la ruta y el entorno que aparecen en el panel. Si tu repositorio tiene una subcarpeta `android` con su propio proyecto Gradle, abre esa subcarpeta como proyecto.
+Abre la carpeta que contiene `settings.gradle` o `settings.gradle.kts`. Elige **Archivo → Desarrollo Android** o pulsa `Ctrl+Shift+P`, busca **Android** y pulsa `Enter`. Comprueba primero la ruta y el entorno que aparecen en el panel. Si tu repositorio tiene una subcarpeta `android` con su propio proyecto Gradle, abre esa subcarpeta como proyecto.
 
 ### Comprobar el entorno
 
@@ -358,7 +358,15 @@ Revisa la carpeta, el entorno y el comando. **Confirma únicamente si confías e
 
 En Windows, si la ruta del proyecto o del JDK (`JAVA_HOME`) contiene `&` o `^`, AGCIA bloquea la ejecución porque `gradlew.bat` puede interpretar esos caracteres como parte de una orden. Usa una carpeta sin esos caracteres y vuelve a abrirla. Los espacios sí se admiten. Para el proceso de compilación, AGCIA puede completar `JAVA_HOME` y `ANDROID_HOME` con las ubicaciones detectadas cuando están vacías.
 
-Tras confirmar puedes seguir usando tus terminales y agentes. Vuelve al panel Android del mismo proyecto para revisar el resultado y el tramo final de la salida. Si el proyecto usa variantes personalizadas, consulta las tareas disponibles en su documentación. La instalación de la APK en un dispositivo se hace por separado.
+Tras confirmar puedes seguir usando tus terminales y agentes. Vuelve al panel Android del mismo proyecto para revisar el resultado y el tramo final de la salida. Si el proyecto usa variantes personalizadas, consulta las tareas disponibles en su documentación. Para instalar, usa **Ejecutar en Android** en el mismo panel.
+
+### Instalar, ejecutar y consultar Logcat
+
+1. Si aún no hay APK, pulsa **Compilar debug**. Si la generaste en una terminal o con un agente, pulsa **Actualizar**. AGCIA lee las salidas de Gradle en `build/outputs/apk` y distingue módulos y variantes mediante `output-metadata.json`. Elige la variante exacta, por ejemplo `:app` y `pilotDebug`.
+2. Inicia un emulador o conecta tu teléfono con depuración USB. Selecciona su serie en estado `device`. Revisa proyecto, variante, paquete, ruta y serie antes de confirmar.
+3. **Instalar** usa la APK elegida y conserva los datos en una actualización compatible. **Instalar y abrir** también inicia la aplicación. **Abrir sin instalar** usa la versión que ya está en el destino. **Compilar y ejecutar** vuelve a ejecutar las tareas de esa variante y exige un artefacto regenerado antes de instalar y abrir. Si falla la firma o la versión, comprueba que has elegido la variante correcta. AGCIA no desinstala ni fuerza una versión anterior.
+4. Con la aplicación abierta, elige **Logcat en vivo** o **Logcat · solo errores**. El registro corresponde al proceso del paquete en esa serie. La captura termina al detenerla, cambiar de proyecto, cerrar el panel o alcanzar 120 segundos o 2 MiB. Si la aplicación se reinicia, inicia otra captura.
+5. **Detener** interrumpe el trabajo en curso. Si el dispositivo ya recibió una instalación, verifica su estado antes de repetir. Los módulos con `projectDir` personalizado y las instalaciones de APK divididas pueden necesitar una tarea propia desde la terminal.
 
 ## AGCIA Remote
 

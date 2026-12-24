@@ -622,3 +622,73 @@ Como operador quiero atender un turno largo desde fuera de casa, recibir avisos 
 ### Verificación
 
 Probar con tiempo controlado, un cliente firmado y Codex simulado en loopback. Verificar el flujo anterior, consentimiento unilateral, reconexión tras vencer la sesión, desafío repetido o simultáneo, clave o proyecto ajenos, permisos excesivos, reinicio y revocación. Comprobar que el seguimiento sigue disponible tras cinco minutos, rechaza operaciones interactivas y deja de servir al cambiar de turno o vencer la autorización. No activar acceso real ni ejecutar o modificar Android.
+
+## 18. Historia 199 · Ciclo de APK y Logcat
+
+Como desarrollador quiero compilar, instalar, abrir y diagnosticar la aplicación del proyecto Android activo, conservando el espacio de trabajo normal de AGCIA.
+
+- **FR-148. Entrada y contexto.** Mostrar las herramientas Android desde el proyecto activo sin reemplazar editor, terminales ni agentes. Conservar pestañas, paneles y sesiones al entrar y volver; asociar cada acción con la raíz del proyecto visible.
+- **FR-149. Destinos.** Enumerar AVD existentes y dispositivos ADB en estado `device`, mostrar nombre/serial y estado, actualizar cambios y permitir iniciar un AVD existente. Exigir selección vigente de destino antes de instalar o abrir.
+- **FR-150. Compilar.** Detectar módulos y variantes Gradle y exigir elegirlos explícitamente. Compilar desde la raíz correcta, indicar resultado y ruta de APK. Un fallo no puede habilitar una APK antigua como resultado nuevo; verificar que el artefacto corresponde al proyecto, módulo y variante elegidos.
+- **FR-151. Instalar y abrir.** Antes de instalar, presentar proyecto, módulo, variante, APK y destino. Instalar el artefacto existente seleccionado o el resultado verificado de la compilación solicitada. Ofrecer abrir la aplicación como paso opcional. Desconexión o cambio de destino invalida la acción pendiente y requiere nueva selección.
+- **FR-152. Ejecución y Logcat.** Permitir ejecutar una configuración Gradle disponible y consultar Logcat del destino seleccionado con filtros, captura detenible y cantidad visible acotada. Asociar salida y errores a la operación. Al parar, cambiar de proyecto o cerrar, terminar la captura y liberar procesos.
+- **NFR-20. Integración y respuesta.** Gradle, ADB y Logcat no bloquean la interfaz ni interrumpen terminales o agentes. Invalidar resultados al cambiar sus entradas, no reutilizar APKs obsoletas y mostrar errores accionables si falta una herramienta, sin instalarla automáticamente. Limitar recursos y contenido retenido por Logcat.
+
+### Supuestos
+
+- **S370.** La 199 cubre proyectos Android Gradle existentes en el entorno Windows/WSL y reutiliza SDK, ADB, Gradle/Wrapper y AVD instalados. Puede iniciar AVD existentes y usar dispositivos ya conectados, pero no instala SDK ni crea/configura AVD. Toda acción de ejecución o instalación requiere proyecto, variante y destino identificables; el desarrollo debe convivir con el editor y agentes de AGCIA.
+
+### Verificación
+
+Con un proyecto Android Gradle de prueba, comprobar conservación de sesiones, selección de destinos, compilación de dos variantes, rechazo de APK vieja/ajena, instalación y apertura correctas, cancelación y Logcat acotado. Verificar que desconexiones y cambios de contexto invalidan acciones y que la interfaz sigue respondiendo.
+
+## 19. Historia 200 · Emulador incrustado y configuración de AVD
+
+Como desarrollador quiero ver e interactuar con un emulador dentro de AGCIA y preparar AVD para los perfiles de prueba que necesito.
+
+- **FR-153. Vista interactiva.** Permitir abrir/cerrar una vista incrustada del AVD seleccionado, mostrar su estado de arranque y presentar su pantalla actualizada. Enviar interacción de puntero, teclado y teclas de navegación al emulador enfocado; no dirigirla al terminal o editor. Permitir redimensionar la vista y recuperar el emulador como ventana externa.
+- **FR-154. Crear y configurar AVD.** Enumerar perfiles de dispositivo e imágenes de sistema disponibles y permitir crear AVD con nombre único, perfil, imagen, orientación y memoria configurables dentro de límites admitidos por el entorno. Permitir editar configuración de un AVD detenido y eliminarlo solo tras confirmación que identifica el nombre exacto. Informar si falta una imagen o requisito sin descargarlo silenciosamente.
+- **FR-155. Estado y acciones.** Mostrar cuál AVD está activo, distinguir arranque, listo, detenido y error; soportar iniciar, detener y reiniciar el seleccionado. Evitar iniciar instancias duplicadas por repetición y explicar conflictos de recursos o compatibilidad.
+- **NFR-21. Recursos y aislamiento.** La vista no debe bloquear la UI ni tomar foco de entrada sin acción del usuario. Respetar límites de memoria, resolución y tasa de refresco configurados; liberar la superficie y procesos al cerrarla. Confirmar toda acción destructiva e identificar siempre el AVD por nombre.
+
+### Supuestos
+
+- **S371.** Se admite administrar AVD locales y representar su pantalla con capacidades disponibles del emulador/ADB en Windows. La instalación de imágenes de sistema, licencias o componentes SDK queda bajo acción explícita del usuario; esta historia no altera dispositivos físicos ni la configuración global de AGCIA.
+
+### Verificación
+
+Probar AVD detenido y activo, arranque, interacción de teclado/puntero, redimensionado, cierre y retorno a ventana externa; crear, cambiar configuración y eliminar un AVD temporal; verificar errores por imagen ausente, nombre duplicado y recursos insuficientes. Confirmar que foco e interacción no se filtran a otros paneles.
+
+## 20. Historia 201 · Depuración Android con JDWP
+
+Como desarrollador quiero depurar una aplicación en ejecución con puntos de interrupción y controlar la sesión desde AGCIA.
+
+- **FR-156. Configurar sesión.** Permitir elegir proyecto, módulo, variante y destino, compilar/instalar la variante debug correspondiente y adjuntar el depurador al proceso de la aplicación mediante JDWP. Mostrar proceso, paquete, destino y estado de conexión antes de empezar.
+- **FR-157. Puntos de interrupción y control.** Permitir poner, activar, desactivar y quitar breakpoints en líneas ejecutables de archivos fuente del proyecto. Al detenerse, mostrar ubicación, pila y variables inspeccionables; permitir continuar, pausar, entrar, saltar y detener. Mantener sincronizada la fuente con la compilación depurada e indicar cuando no coincida.
+- **FR-158. Fallos y desconexión.** Informar de proceso no disponible, JDWP rechazado, fuente/artefacto no coincidentes o destino desconectado. Permitir finalizar la sesión de depuración y limpiar la conexión sin terminar otros procesos del usuario.
+- **NFR-22. Seguridad y control.** Adjuntar solo al proceso y destino confirmados, no exponer depuración por red ni adjuntar automáticamente a procesos ajenos. Las operaciones del depurador deben ser cancelables y no bloquear editor, terminales o agentes.
+
+### Supuestos
+
+- **S372.** El proyecto usa Gradle Android y una variante debug compatible con el JDK y las herramientas instaladas. El alcance inicial es depuración local en emulador o dispositivo ADB autorizado mediante JDWP; no incluye depuración remota ni instrumentación de APK de terceros.
+
+### Verificación
+
+Con una app de prueba, validar breakpoint alcanzado y retirado, variables/pila, continuar/step, fuente desactualizada, desconexión y cierre de sesión. Confirmar que no se adjunta a otro proceso ni se interrumpen los agentes o terminales.
+
+## 21. Historia 202 · Vista previa real de Compose
+
+Como desarrollador quiero seleccionar una función `@Preview` de Jetpack Compose y verla renderizada en un destino Android con los cambios de mi proyecto.
+
+- **FR-159. Descubrimiento.** Detectar previews `@Preview` compilables del módulo seleccionado e identificar archivo, función, módulo y configuración. Permitir elegir una y mostrar errores de descubrimiento/compilación junto al origen.
+- **FR-160. Render en destino.** Renderizar la preview seleccionada en el emulador o destino de vista previa elegido usando código y recursos del proyecto. Mostrar el resultado real y permitir actualizarlo después de cambios, informando si el resultado corresponde a la última compilación. No sustituirlo por una imagen simulada o captura previa.
+- **FR-161. Iteración.** Permitir cambiar entre previews y configuraciones disponibles (por ejemplo tamaño, locale, tema o parámetros soportados por el proyecto), recargar una selección y volver al editor conservando su posición. Ante error, mostrar diagnóstico navegable al archivo y línea cuando estén disponibles.
+- **NFR-23. Vigencia y rendimiento.** Cancelar renders supersedidos y no presentar resultados antiguos como actuales. Aislar el render y sus recursos del hilo de UI; limitar concurrencia y liberar procesos al cerrar o cambiar de proyecto/módulo.
+
+### Supuestos
+
+- **S373.** La 202 se limita a previews Jetpack Compose válidas en proyectos y versiones de Android Gradle Plugin/JDK compatibles con el entorno. El render requiere ejecución real en un emulador o destino Android seleccionado y puede fallar si la preview o dependencias no compilan; el diagnóstico debe conservar esa distinción.
+
+### Verificación
+
+Usar un proyecto de prueba con varias previews, configuraciones, error de compilación y cambio de fuente. Comprobar descubrimiento y selección, render inicial, actualización visible tras modificar UI, cambio de preview/configuración, cancelación de render antiguo y navegación desde error al código. Verificar que un render previo nunca se etiqueta como resultado vigente.

@@ -3,6 +3,9 @@ use agm_core::tree::Root;
 use agm_git::proc::command;
 use std::path::PathBuf;
 
+pub mod apk;
+pub mod deploy;
+pub mod device;
 pub mod emulator;
 pub mod gradle;
 mod probe;
@@ -10,6 +13,7 @@ mod run;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Report {
+    pub apks: Result<Vec<apk::Apk>, String>,
     pub checks: Vec<Check>,
     pub avds: Result<Vec<String>, String>,
     pub devices: Result<Vec<Device>, String>,
@@ -71,6 +75,7 @@ fn diagnose_with(root: &Root, windows: &probe::Windows) -> Report {
         "Comprueba la virtualización y la Plataforma de hipervisor de Windows",
     ));
     Report {
+        apks: apk::discover(root),
         checks,
         avds,
         devices,

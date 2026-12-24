@@ -214,6 +214,10 @@ impl WorkspaceView {
                 self.close_file_menu(false, cx);
                 self.open_settings(prev, cx);
             }
+            Row::Android => {
+                self.close_file_menu(false, cx);
+                self.open_android(cx);
+            }
             Row::Remote => {
                 let prev = self
                     .file_menu
@@ -952,6 +956,7 @@ impl WorkspaceView {
                         cx,
                     ),
                     Row::Settings => self.menu_action_row(i, file_menu::SETTINGS, None, on, cx),
+                    Row::Android => self.menu_action_row(i, file_menu::ANDROID, None, on, cx),
                     Row::Remote => self.menu_action_row(i, file_menu::AGCIA_REMOTE, None, on, cx),
                     Row::ClearRecents => {
                         self.menu_action_row(i, file_menu::CLEAR_RECENTS, None, on, cx)
