@@ -217,7 +217,7 @@
 | 202 | [Vista previa de Jetpack Compose](docs/stories/202-android-compose.md) | completada | FR-159 a FR-161 y NFR-23. [QA de laboratorio](docs/qa/202.md). |
 | 203 | [Espacio de trabajo remoto en Desktop](docs/stories/203-remote-workspace.md) | completada | FR-162 a FR-165 y NFR-24. [QA de laboratorio](docs/qa/203.md). Desktop y ayudante de `5e8a57a` instalados. |
 | 204 | [Identidad del catálogo remoto](docs/stories/204-identidad-remote.md) | completada | FR-162 a FR-164. [QA y contraste de Android 1.0.0](docs/qa/204.md). IDs estables al cerrar el panel principal, orden y etiquetas de Desktop. |
-| 205 | [Monitor de agentes](docs/stories/205-monitor-agentes.md) | completada | FR-166 y NFR-25. [QA](docs/qa/205.md). Mosaico de terminales en vivo con acceso a cada proyecto. |
+| 205 | [Monitor de agentes](docs/stories/205-monitor-agentes.md) | completada | FR-166 y NFR-25. [QA](docs/qa/205.md). Mosaico de terminales en vivo con acceso a cada proyecto. Desktop de `1a6244e` instalado en Windows. |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
@@ -369,6 +369,12 @@ olders.json`; tope de recientes 10.
 - Notas de consumo de cuota: —
 
 ## Última sesión
+
+- Fecha: 2026-12-24
+- Resumen — Instalado AGCIA Desktop de `1a6244e` con el Monitor de agentes. Se verificaron el ejecutable de producción, la versión 0.1.0, la huella SHA-256 `ab7b770c71b9d87f3b874325680d42d7c541d18cd317062f0281ee8c3c622aaf` y la presencia del monitor y del ayudante integrado. El ayudante de WSL y los seis archivos auxiliares ya coincidían. Respaldo de la versión anterior en `agcia.bak-20261224-230310-pre205.exe`. La instancia abierta se conservó.
+- Siguiente paso — Guardar el trabajo y volver a abrir AGCIA. En Panel, pulsar `M` para comprobar visualmente el mosaico con agentes de varios proyectos.
+
+### Desarrollo de la historia 205
 
 - Fecha: 2026-12-24
 - Resumen — Historia 205. En Panel, el botón Monitor de agentes o la tecla `M` muestra las terminales de IA de todos los proyectos abiertos. Un clic lleva a la terminal original y `Esc` vuelve al Panel. Las consultas se suspenden al ocultarse la ventana. Pasaron 1022 pruebas de núcleo, 432 de interfaz y 8 de tema, el formato y la comprobación de Windows.
