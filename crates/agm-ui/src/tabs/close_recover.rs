@@ -740,10 +740,13 @@ impl WorkspaceView {
     }
 
     /// Teclado del panel: Arriba/Abajo mueven la selección, Intro va a la sesión seleccionada.
-    pub(super) fn panel_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
+    pub(super) fn panel_key(&mut self, key: &str, window: &Window, cx: &mut Context<Self>) -> bool {
         if self.monitor.is_some() {
-            if matches!(key, "escape" | "m") {
-                self.close_monitor(cx);
+            use monitor::KeyAction;
+            match monitor::key_action(key, self.monitor_terminal_focused(window, cx)) {
+                KeyAction::Terminal => return false,
+                KeyAction::Back => self.close_monitor(cx),
+                KeyAction::Ignore => {}
             }
             return true;
         }

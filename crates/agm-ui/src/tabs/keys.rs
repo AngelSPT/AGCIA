@@ -330,7 +330,7 @@ impl WorkspaceView {
         // El Panel admite la paleta de comandos globales y navegación, sin activar
         // los atajos de panel/árbol/cierre del proyecto oculto.
         if self.panel_active {
-            if !m.control && !m.alt && !m.platform && self.panel_key(ks.key.as_str(), cx) {
+            if !m.control && !m.alt && !m.platform && self.panel_key(ks.key.as_str(), window, cx) {
                 cx.stop_propagation();
                 return;
             }

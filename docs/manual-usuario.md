@@ -444,9 +444,12 @@ La pestaña fija **Panel** (la primera) muestra una tarjeta por cada proyecto ab
 
 En **Panel**, pulsa **Monitor de agentes** o la tecla `M`. El mosaico ocupa el área de trabajo y se adapta a las sesiones abiertas y al tamaño de la ventana. Cada recuadro identifica el agente, el proyecto y la terminal. También aparecen los agentes que esperan una respuesta o un permiso.
 
-- Haz clic en un recuadro para ir a la terminal original y escribir allí. El mosaico es de solo lectura y conserva el tamaño de las terminales.
-- Pulsa `Esc`, `M` o **Panel · Esc** para volver al Panel.
-- Si falta espacio, verás una parte de la pantalla de cada terminal. Ábrela con un clic para consultar el resto.
+- Haz clic en la terminal para **escribir directamente en el mosaico**. La terminal elegida se ajusta a su recuadro y se distingue por el borde y el icono de terminal. Puedes usar `Ctrl+Shift+V` para pegar y `Enter` para enviar. Para cambiar de agente, haz clic en otra terminal.
+- Pulsa el **ojo** de la cabecera para ocultarla. Su proceso sigue funcionando. Al ocultar la terminal activa se retira el foco hasta que elijas otra.
+- Pulsa **Terminales** arriba a la derecha para desplegar la lista de todas las sesiones. El contador indica cuántas están visibles del total. El **ojo tachado** recupera una terminal oculta. Si ocultas todas, también puedes pulsar **Mostrar todas**. La selección de visibilidad se conserva al salir y volver en la misma ventana mientras siga viva esa terminal.
+- El nombre del proyecto y el de la terminal aparecen en la cabecera y en la lista. Si se repiten, se distinguen por un número. Pasa el puntero por el nombre para ver la ruta completa.
+- Para abrir enlaces a archivos o carpetas locales con `Ctrl+clic`, usa la terminal desde la pestaña de su proyecto. Así evitas abrirlos en el editor de otro proyecto.
+- Para volver, pulsa **Panel**. Mientras una terminal tenga el foco, `M` y `Esc` funcionan dentro de ella. Sin una terminal activa, ambas teclas vuelven al Panel.
 
 El monitor muestra las terminales de esta ventana de AGCIA. También reconoce agentes iniciados desde una consola cuando su ejecutable se identifica en primer plano. La detección se actualiza aproximadamente cada tres segundos mientras el monitor está visible. Las sesiones externas sin terminal en AGCIA quedan fuera del mosaico.
 

@@ -684,7 +684,13 @@ impl WorkspaceView {
     ) -> Entity<TermView> {
         let view = cx.new(|cx| TermView::new(cfg, gate, window, cx));
         cx.subscribe(&view, |this, v, ev: &TermEvent, cx| match ev {
-            TermEvent::OpenLink(t) => this.open_target(t.clone(), cx),
+            // Un enlace local del mosaico no debe abrirse en el editor de otro
+            // proyecto que conserve la pestaña activa detrás del Monitor.
+            TermEvent::OpenLink(t) => {
+                if this.monitor.is_none() || matches!(t, Target::Url(_)) {
+                    this.open_target(t.clone(), cx);
+                }
+            }
             TermEvent::StartDone => this.pane_start_done(v.entity_id(), cx),
             TermEvent::CodexApprovalChanged => this.sync_codex_approvals(cx),
             TermEvent::CodexTurnChanged => {

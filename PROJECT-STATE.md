@@ -1,6 +1,6 @@
 # Estado del proyecto — gestor-multiproyecto
 
-**Feature activa:** v1.18 — Monitor de agentes (205)
+**Feature activa:** v1.19 — Monitor de agentes interactivo (206)
 **Fase:** completado
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
@@ -218,10 +218,12 @@
 | 203 | [Espacio de trabajo remoto en Desktop](docs/stories/203-remote-workspace.md) | completada | FR-162 a FR-165 y NFR-24. [QA de laboratorio](docs/qa/203.md). Desktop y ayudante de `5e8a57a` instalados. |
 | 204 | [Identidad del catálogo remoto](docs/stories/204-identidad-remote.md) | completada | FR-162 a FR-164. [QA y contraste de Android 1.0.0](docs/qa/204.md). IDs estables al cerrar el panel principal, orden y etiquetas de Desktop. |
 | 205 | [Monitor de agentes](docs/stories/205-monitor-agentes.md) | completada | FR-166 y NFR-25. [QA](docs/qa/205.md). Mosaico de terminales en vivo con acceso a cada proyecto. Desktop de `1a6244e` instalado en Windows. |
+| 206 | [Monitor interactivo](docs/stories/206-monitor-interactivo.md) | completada | FR-167 y NFR-26. [QA](docs/qa/206.md). Entrada en la celda, identificación por proyecto y visibilidad individual desde la lista derecha. |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
 ## Supuestos tomados por las personas
+- S206.1 a S206.4 (PM, [PRD](docs/monitor-interactivo-prd.md)). Lista derecha plegable. Solo la celda elegida recibe entrada y ajusta la terminal real a su tamaño. Con foco, M y Esc se entregan a la terminal. Las ocultaciones duran mientras siga viva la terminal en la ventana actual.
 - S205.1 a S205.5 (PM, [PRD del monitor](docs/monitor-agentes-prd.md)). Se incluyen procesos de IA vivos, también en espera de respuesta o permiso, con terminal en la ventana actual. El mosaico sustituye el área de trabajo. Es de solo lectura y un clic enfoca la terminal original. No se guarda historial ni disposición.
 - S374 (PM). Una inscripción por usuario de WSL, vigente hasta revocación. Iniciar el servicio requiere acción local tras cerrar Desktop. El alcance de esta entrega termina en Desktop y el contrato para Mobile.
 - S373 (PM). La vista previa de funciones sin parámetros usa la configuración real del AVD. Los ajustes gráficos de la anotación no se trasladan automáticamente.
@@ -369,6 +371,12 @@ olders.json`; tope de recientes 10.
 - Notas de consumo de cuota: —
 
 ## Última sesión
+
+- Fecha: 2026-12-25
+- Resumen — Historia 206. Un clic permite trabajar en la terminal dentro del mosaico sin cambiar de proyecto. El ojo oculta o recupera terminales, identificadas por proyecto y nombre. Se recuerdan al salir y volver. Pasaron 437 pruebas de interfaz y 8 de tema. Verificada la compilación Windows con y sin funciones de prueba.
+- Siguiente paso — Instalar cuando se solicite y verificar en Windows la entrada en dos proyectos, el cambio de foco, el pegado y la restauración desde la lista. Sigue instalada la entrega 205.
+
+### Instalación de la historia 205
 
 - Fecha: 2026-12-24
 - Resumen — Instalado AGCIA Desktop de `1a6244e` con el Monitor de agentes. Se verificaron el ejecutable de producción, la versión 0.1.0, la huella SHA-256 `ab7b770c71b9d87f3b874325680d42d7c541d18cd317062f0281ee8c3c622aaf` y la presencia del monitor y del ayudante integrado. El ayudante de WSL y los seis archivos auxiliares ya coincidían. Respaldo de la versión anterior en `agcia.bak-20261224-230310-pre205.exe`. La instancia abierta se conservó.

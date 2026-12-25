@@ -249,7 +249,7 @@ impl WorkspaceView {
                 ));
             }
             "panelkey" => {
-                self.panel_key(arg, cx);
+                self.panel_key(arg, window, cx);
             }
             // Story 30 (solo verificación): `decide:allow|deny` hace lo mismo que el clic en Permitir/Denegar sobre la primera petición
             // vigente del modelo. Con la feature `test-hooks` ausente (producción) este camino no existe.

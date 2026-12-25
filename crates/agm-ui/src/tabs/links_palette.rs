@@ -344,6 +344,9 @@ impl WorkspaceView {
 
     /// ¿Algún terminal de la pestaña activa tiene el foco? (Ctrl+P solo abre la paleta si NO lo tiene.)
     pub(super) fn terminal_focused(&self, window: &Window, cx: &App) -> bool {
+        if self.monitor.is_some() {
+            return self.monitor_terminal_focused(window, cx);
+        }
         self.views.get(self.ws.active).is_some_and(|tp| {
             tp.panes
                 .values()
