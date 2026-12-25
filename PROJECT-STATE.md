@@ -1,6 +1,6 @@
 # Estado del proyecto — gestor-multiproyecto
 
-**Feature activa:** v1.17 — Identidad de proyectos y terminales de Remote (204)
+**Feature activa:** v1.18 — Monitor de agentes (205)
 **Fase:** completado
 
 <!-- Fases válidas: idea | prd | arquitectura | stories | implementacion | qa | completado -->
@@ -217,10 +217,12 @@
 | 202 | [Vista previa de Jetpack Compose](docs/stories/202-android-compose.md) | completada | FR-159 a FR-161 y NFR-23. [QA de laboratorio](docs/qa/202.md). |
 | 203 | [Espacio de trabajo remoto en Desktop](docs/stories/203-remote-workspace.md) | completada | FR-162 a FR-165 y NFR-24. [QA de laboratorio](docs/qa/203.md). Desktop y ayudante de `5e8a57a` instalados. |
 | 204 | [Identidad del catálogo remoto](docs/stories/204-identidad-remote.md) | completada | FR-162 a FR-164. [QA y contraste de Android 1.0.0](docs/qa/204.md). IDs estables al cerrar el panel principal, orden y etiquetas de Desktop. |
+| 205 | [Monitor de agentes](docs/stories/205-monitor-agentes.md) | completada | FR-166 y NFR-25. [QA](docs/qa/205.md). Mosaico de terminales en vivo con acceso a cada proyecto. |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
 ## Supuestos tomados por las personas
+- S205.1 a S205.5 (PM, [PRD del monitor](docs/monitor-agentes-prd.md)). Se incluyen procesos de IA vivos, también en espera de respuesta o permiso, con terminal en la ventana actual. El mosaico sustituye el área de trabajo. Es de solo lectura y un clic enfoca la terminal original. No se guarda historial ni disposición.
 - S374 (PM). Una inscripción por usuario de WSL, vigente hasta revocación. Iniciar el servicio requiere acción local tras cerrar Desktop. El alcance de esta entrega termina en Desktop y el contrato para Mobile.
 - S373 (PM). La vista previa de funciones sin parámetros usa la configuración real del AVD. Los ajustes gráficos de la anotación no se trasladan automáticamente.
 - S372 (PM). Se requiere una APK única depurable con símbolos. La sesión de jdb observa las fuentes abiertas o con puntos mediante su fecha de modificación.
@@ -367,6 +369,12 @@ olders.json`; tope de recientes 10.
 - Notas de consumo de cuota: —
 
 ## Última sesión
+
+- Fecha: 2026-12-24
+- Resumen — Historia 205. En Panel, el botón Monitor de agentes o la tecla `M` muestra las terminales de IA de todos los proyectos abiertos. Un clic lleva a la terminal original y `Esc` vuelve al Panel. Las consultas se suspenden al ocultarse la ventana. Pasaron 1022 pruebas de núcleo, 432 de interfaz y 8 de tema, el formato y la comprobación de Windows.
+- Siguiente paso — Al instalar la próxima compilación, comprobar visualmente varias sesiones en Windows, incluyendo una en espera de aprobación, el cambio de tamaño y el regreso desde una ventana minimizada.
+
+### Entrega 204
 
 - Fecha: 2026-12-24
 - Resumen — Se contrastó la APK 1.0.0 y el código de Mobile `684ddd8` con el protocolo v2. Corregido el cambio de identidad al cerrar el panel principal y alineadas las etiquetas y el orden del catálogo remoto. Pasaron 505 pruebas, la comprobación de Windows, el lector sobre WSL y ambos protocolos en laboratorio. La instalación sigue en 203.

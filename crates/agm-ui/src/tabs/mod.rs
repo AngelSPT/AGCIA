@@ -27,6 +27,7 @@ mod keys;
 mod layout_glue;
 mod links_palette;
 mod menus;
+mod monitor;
 mod panes_ops;
 mod prompts;
 mod queue_glue;
@@ -235,6 +236,7 @@ pub struct WorkspaceView {
     div_drag: Option<DividerId>,
     /// La pestaña fija «Panel» (S43) es la activa: el cuerpo es el panel global y no un proyecto.
     panel_active: bool,
+    monitor: Option<monitor::Monitor>,
     /// Última visibilidad efectiva del Panel (`panel_active && !overlay_view()`): evita consultas `fg` repetidas si no cambia.
     panel_was_visible: bool,
     /// Generación de la consulta puntual de procesos en primer plano (`self.cfg.fg`) para el Panel.
@@ -511,6 +513,16 @@ impl WorkspaceView {
             }
         })
         .detach();
+        // Una ventana visible en otro monitor sigue actualizándose aunque no tenga el foco.
+        cx.observe_window_visibility(window, |this, _, window, cx| {
+            if let Some(monitor) = &mut this.monitor {
+                if !window.is_visible() {
+                    monitor.pause();
+                }
+                cx.notify();
+            }
+        })
+        .detach();
         // Story 31: el foco de la ventana decide si un aviso sobra (el usuario ya está mirando); solo cambia por eventos.
         cx.observe_window_activation(window, |this, window, cx| {
             this.window_active = window.is_window_active();
@@ -602,6 +614,7 @@ impl WorkspaceView {
             sep_drag: None,
             div_drag: None,
             panel_active: false,
+            monitor: None,
             panel_was_visible: false,
             fg_gen: 0,
             usage_active: false,

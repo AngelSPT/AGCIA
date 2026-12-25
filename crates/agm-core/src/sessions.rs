@@ -655,7 +655,8 @@ struct VerifyProcess<'a> {
     command: &'a str,
 }
 
-pub(crate) fn command_agent(command: &str) -> Option<crate::claude::AgentId> {
+/// Identifica el agente por su ejecutable en primer plano, sin inferirlo de la etiqueta.
+pub fn command_agent(command: &str) -> Option<crate::claude::AgentId> {
     use crate::claude::AgentId;
     match command.rsplit('/').next()? {
         "claude" => Some(AgentId::Claude),

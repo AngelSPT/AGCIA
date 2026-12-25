@@ -229,10 +229,15 @@ impl WorkspaceView {
     }
 
     fn focus_attention(&mut self, pane: &Terminal, cx: &mut Context<Self>) {
-        if !self.views[pane.tab].layout.set_focus(pane.id) {
+        self.focus_terminal(pane.tab, pane.id, cx);
+    }
+
+    pub(super) fn focus_terminal(&mut self, tab: usize, id: PaneId, cx: &mut Context<Self>) {
+        if !self.views[tab].layout.set_focus(id) {
             return self.attention_notice(CHANGED, cx);
         }
-        let project = &self.ws.tabs[pane.tab].session;
+        self.views[tab].sync_zoom();
+        let project = &self.ws.tabs[tab].session;
         if self.viewer_maximized.remove(project) {
             if let Some(v) = self.viewers.get(project) {
                 v.update(cx, |v, _| v.set_maximized(false));
@@ -240,7 +245,7 @@ impl WorkspaceView {
         }
         self.notice = None;
         self.restore = Restore::Terminal;
-        self.activate(pane.tab, cx);
+        self.activate(tab, cx);
     }
 }
 

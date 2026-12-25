@@ -486,7 +486,7 @@ impl Render for TermView {
 }
 
 /// Da forma a un tramo (una vez por fila sucia; las limpias lo reutilizan desde `RowCache`).
-fn shape_run(
+pub(super) fn shape_run(
     ts: &std::rc::Rc<WindowTextSystem>,
     font_base: &Font,
     fsize: Pixels,

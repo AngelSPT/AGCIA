@@ -153,6 +153,7 @@ impl Render for WorkspaceView {
             .gap(px_(t.space.s1));
         let attn = self.snapshot.as_ref().map_or(0, panel_view::attention);
         let panel_on = self.panel_active && !self.overlay_view();
+        let monitor_on = panel_on && self.monitor.is_some();
         let usage_on = self.usage_active && !self.manual_active;
         let manual_on = self.manual_active;
         let settings_on = self.settings_active;
@@ -576,7 +577,10 @@ impl Render for WorkspaceView {
             );
         }
         let helper_banner = self.render_helper_banner(cx);
-        let panel_body = (self.panel_active && !self.overlay_view()).then(|| {
+        let panel_body = panel_on.then(|| {
+            if monitor_on {
+                return self.render_monitor(window, cx);
+            }
             let data = self.panel_data(cx);
             let go = cx.listener(|this, t: &(String, Option<String>), _w, cx| {
                 this.focus_session(&t.0, t.1.as_deref(), cx)
@@ -1077,14 +1081,14 @@ impl Render for WorkspaceView {
                 this.on_key_gate(ev, w, cx)
             }))
             .when_some(titlebar, |d, tb| d.child(tb))
-            .child(bar)
+            .when(!monitor_on, |d| d.child(bar))
             .when_some(self.workspace_indicator(cx), |d, indicator| {
                 d.child(indicator)
             })
-            .when_some(helper_banner, |d, b| d.child(b))
+            .when_some(helper_banner.filter(|_| !monitor_on), |d, b| d.child(b))
             .child(self.with_remote_panel(body, window, cx))
             .when_some(self.render_android(window, cx), |d, panel| d.child(panel))
-            .when_some(status, |d, s| d.child(s))
+            .when_some(status.filter(|_| !monitor_on), |d, s| d.child(s))
             .when_some(self.palette.as_ref().map(|p| p.view.clone()), |d, v| {
                 d.child(v)
             })

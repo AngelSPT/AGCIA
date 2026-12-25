@@ -440,6 +440,16 @@ La pestaña fija **Panel** (la primera) muestra una tarjeta por cada proyecto ab
 - Cuando una sesión pasa a esperar, Windows muestra una notificación; un clic en ella te lleva al Panel o a su terminal.
 - Si el ayudante de WSL no está instalado, o faltan los hooks, el Panel lo explica con la acción a seguir (ver «Solución de problemas»). «Actualizar» fuerza una nueva consulta.
 
+### Monitor de agentes
+
+En **Panel**, pulsa **Monitor de agentes** o la tecla `M`. El mosaico ocupa el área de trabajo y se adapta a las sesiones abiertas y al tamaño de la ventana. Cada recuadro identifica el agente, el proyecto y la terminal. También aparecen los agentes que esperan una respuesta o un permiso.
+
+- Haz clic en un recuadro para ir a la terminal original y escribir allí. El mosaico es de solo lectura y conserva el tamaño de las terminales.
+- Pulsa `Esc`, `M` o **Panel · Esc** para volver al Panel.
+- Si falta espacio, verás una parte de la pantalla de cada terminal. Ábrela con un clic para consultar el resto.
+
+El monitor muestra las terminales de esta ventana de AGCIA. También reconoce agentes iniciados desde una consola cuando su ejecutable se identifica en primer plano. La detección se actualiza aproximadamente cada tres segundos mientras el monitor está visible. Las sesiones externas sin terminal en AGCIA quedan fuera del mosaico.
+
 ### Ir a la siguiente sesión que requiere atención
 
 En el Panel pulsa **Siguiente sesión pendiente** o abre la paleta y busca **Ir a la siguiente sesión que requiere atención**. El recorrido empieza por los permisos pendientes, sigue con los errores y después con las preguntas. Al repetir la acción se avanza entre las sesiones pendientes y se vuelve al principio.

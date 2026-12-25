@@ -39,6 +39,7 @@ mod codex_turn;
 mod drag_sel;
 mod input;
 mod links;
+mod monitor;
 mod paint;
 mod paste;
 mod rows;

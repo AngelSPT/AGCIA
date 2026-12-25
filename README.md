@@ -212,6 +212,8 @@ En **Ayuda**, elige **Diagnóstico: estado de los agentes** y pulsa `F5` para co
 
 **En Codex CLI**, el Panel reconoce el diálogo de aprobación de comandos y el resumen de fin de turno `Worked for …` incluso sin `notify`. La detección visual se ha probado con Codex CLI 0.179.0 y depende del formato de la terminal. Haz clic en **Esperando permiso** para revisar el comando y responder en Codex. Un fin de turno detectado visualmente no habilita por sí solo el envío de la cola.
 
+En **Panel → Monitor de agentes** (tecla `M` desde el Panel) puedes ver juntas las terminales activas de IA de todos los proyectos abiertos. Haz clic en una para trabajar en ella o pulsa `Esc` para volver al Panel.
+
 ## Abrir desde la terminal
 
 **PowerShell o CMD** · Añade `%LOCALAPPDATA%\Programs\AGCIA` a la variable `Path` de tu usuario desde **Editar las variables de entorno de esta cuenta**. Abre una terminal nueva para usar `agcia` por nombre.

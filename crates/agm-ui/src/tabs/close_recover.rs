@@ -741,6 +741,16 @@ impl WorkspaceView {
 
     /// Teclado del panel: Arriba/Abajo mueven la selección, Intro va a la sesión seleccionada.
     pub(super) fn panel_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
+        if self.monitor.is_some() {
+            if matches!(key, "escape" | "m") {
+                self.close_monitor(cx);
+            }
+            return true;
+        }
+        if key == "m" {
+            self.open_monitor(cx);
+            return true;
+        }
         let d = self.panel_data(cx);
         let t = panel_view::targets(&d.cards);
         if t.is_empty() {

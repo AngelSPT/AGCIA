@@ -333,6 +333,17 @@ pub(crate) fn agent_tag(t: &Theme, agent: agm_core::claude::AgentId) -> Div {
         .child(agent.short())
 }
 
+fn monitor_button(t: &Theme, cx: &mut Context<WorkspaceView>) -> impl IntoElement {
+    th::text(th::control_button("monitor-agentes", t), t.text.sm)
+        .h(px(t.heights.button))
+        .px(px(t.space.s3))
+        .rounded(px(t.radii.md))
+        .gap(px(t.space.s2))
+        .child(glyph(Icon::Eye))
+        .child("Monitor de agentes")
+        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_monitor(cx)))
+}
+
 /// Cuerpo del panel global: tarjetas, externas o el estado vacío que toque.
 #[allow(clippy::too_many_arguments)]
 pub fn render(
@@ -356,7 +367,27 @@ pub fn render(
             (_, HooksState::Missing) => Empty::HooksMissing,
             _ => Empty::NoSessions,
         };
-        return empty_state::render(&e, "panel-vacio", Some(recheck), window, cx);
+        let t = cx.theme();
+        return div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .justify_end()
+                    .p(px(t.space.s3))
+                    .child(monitor_button(t, cx)),
+            )
+            .child(div().flex_1().min_h_0().w_full().child(empty_state::render(
+                &e,
+                "panel-vacio",
+                Some(recheck),
+                window,
+                cx,
+            )))
+            .into_any_element();
     }
     let refresh = recheck.clone();
     let send_act = queue.open_send.clone();
@@ -431,6 +462,7 @@ pub fn render(
                 .gap(px(t.space.s2))
                 .ml_auto()
                 .children(chips)
+                .child(monitor_button(t, cx))
                 .child(
                     button(
                         "siguiente-pendiente",

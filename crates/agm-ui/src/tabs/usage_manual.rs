@@ -2,6 +2,16 @@
 
 use super::*;
 
+/// Salir del Panel (pestaña de proyecto u otra vista) descarta la tarea y las
+/// suscripciones. Volver al Panel no debe reabrir el monitor por sí solo.
+fn panel_visibility(active: bool, overlay: bool, monitor: &mut Option<monitor::Monitor>) -> bool {
+    let visible = active && !overlay;
+    if !visible {
+        *monitor = None;
+    }
+    visible
+}
+
 impl WorkspaceView {
     /// El área principal no muestra un proyecto: Panel o «Uso de IA y trabajo» (story 64).
     pub(super) fn special(&self) -> bool {
@@ -55,7 +65,7 @@ impl WorkspaceView {
     pub(super) fn sync_panel_visible(&mut self, cx: &mut Context<Self>) {
         self.check_remote_project(cx);
         self.check_android_project(cx);
-        let visible = self.panel_active && !self.overlay_view();
+        let visible = panel_visibility(self.panel_active, self.overlay_view(), &mut self.monitor);
         if let Some(d) = &self.panel_driver {
             d.set_panel_visible(visible);
         }
@@ -227,6 +237,24 @@ impl WorkspaceView {
                     .collect(),
                 pane_projects,
             );
+        }
+    }
+}
+
+#[cfg(test)]
+mod monitor_lifecycle {
+    use super::{monitor::Monitor, panel_visibility};
+
+    #[test]
+    fn leaving_for_a_project_or_an_overlay_drops_the_monitor_until_reopened() {
+        for (active, overlay) in [(false, false), (true, true), (false, true)] {
+            let mut monitor = Some(Monitor::default());
+            assert!(panel_visibility(true, false, &mut monitor));
+            assert!(monitor.is_some());
+            assert!(!panel_visibility(active, overlay, &mut monitor));
+            assert!(monitor.is_none());
+            assert!(panel_visibility(true, false, &mut monitor));
+            assert!(monitor.is_none());
         }
     }
 }
