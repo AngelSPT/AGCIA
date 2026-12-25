@@ -218,7 +218,7 @@
 | 203 | [Espacio de trabajo remoto en Desktop](docs/stories/203-remote-workspace.md) | completada | FR-162 a FR-165 y NFR-24. [QA de laboratorio](docs/qa/203.md). Desktop y ayudante de `5e8a57a` instalados. |
 | 204 | [Identidad del catálogo remoto](docs/stories/204-identidad-remote.md) | completada | FR-162 a FR-164. [QA y contraste de Android 1.0.0](docs/qa/204.md). IDs estables al cerrar el panel principal, orden y etiquetas de Desktop. |
 | 205 | [Monitor de agentes](docs/stories/205-monitor-agentes.md) | completada | FR-166 y NFR-25. [QA](docs/qa/205.md). Mosaico de terminales en vivo con acceso a cada proyecto. Desktop de `1a6244e` instalado en Windows. |
-| 206 | [Monitor interactivo](docs/stories/206-monitor-interactivo.md) | completada | FR-167 y NFR-26. [QA](docs/qa/206.md). Entrada en la celda, identificación por proyecto y visibilidad individual desde la lista derecha. |
+| 206 | [Monitor interactivo](docs/stories/206-monitor-interactivo.md) | completada | FR-167 y NFR-26. [QA](docs/qa/206.md). Entrada en la celda, identificación por proyecto y visibilidad individual desde la lista derecha. Desktop de `ac3c290` instalado en Windows. |
 
 <!-- Estados: pendiente | en-progreso | completada | bloqueada -->
 
@@ -371,6 +371,12 @@ olders.json`; tope de recientes 10.
 - Notas de consumo de cuota: —
 
 ## Última sesión
+
+- Fecha: 2026-12-25
+- Resumen — Instalado AGCIA Desktop de `ac3c290` con el Monitor interactivo. Pasaron las 14 pruebas del monitor y se verificaron el ejecutable de producción, su versión 0.1.0 y la huella SHA-256 `72d25a3a76dd3771dc912c9a0922bdfa1569898aff32c50ec6c4cd761ec073a7`. El ayudante integrado coincide con el de WSL y los seis archivos auxiliares ya estaban actualizados. Se conservó la ventana abierta y se respaldó la entrega 205 en `agcia.bak-20261225-144859-pre206.exe`.
+- Siguiente paso — Guardar el trabajo, cerrar y volver a abrir AGCIA. Comprobar en Panel → Monitor de agentes que se puede escribir en dos terminales por turnos, ocultar una y recuperarla desde Terminales.
+
+### Desarrollo de la historia 206
 
 - Fecha: 2026-12-25
 - Resumen — Historia 206. Un clic permite trabajar en la terminal dentro del mosaico sin cambiar de proyecto. El ojo oculta o recupera terminales, identificadas por proyecto y nombre. Se recuerdan al salir y volver. Pasaron 437 pruebas de interfaz y 8 de tema. Verificada la compilación Windows con y sin funciones de prueba.
